@@ -74,9 +74,16 @@ namespace AkkuAnzeige
         public bool QuickSwitch { get; set; }    // Klick auf eine Kachel: Geraet direkt in der Taskleiste tauschen
         public bool UpdateNotify { get; set; }   // Windows-Mitteilung, wenn ein Update verfuegbar ist
         public bool AutoUpdate { get; set; }     // Updates selbststaendig herunterladen und installieren
+        public bool CriticalAlarm { get; set; }  // kritischer Akkustand: Kachel blinkt + Zusatzalarm
+        public int CriticalLevel { get; set; }   // kritisch ab diesem Akkustand (%)
+        public int CriticalVolume { get; set; }  // eigene Lautstaerke des Zusatzalarms 0-100 %
+        public string CriticalFile { get; set; } // Sound des Zusatzalarms (leer = Standard aus dem Soundpack)
 
         public AppSettings()
         {
+            CriticalAlarm = true;
+            CriticalLevel = 5;
+            CriticalVolume = 80;
             QuickSwitch = true;
             UpdateNotify = true;
             AutoUpdate = false;
@@ -130,6 +137,8 @@ namespace AkkuAnzeige
             if (s.Monitors == null) s.Monitors = new List<string>();
             if (s.TileWidth < 120) s.TileWidth = 175;
             if (s.WarnLevel < 1 || s.WarnLevel > 99) s.WarnLevel = 25;
+            if (s.CriticalLevel < 1 || s.CriticalLevel > 25) s.CriticalLevel = 5;
+            if (s.CriticalVolume < 0 || s.CriticalVolume > 100) s.CriticalVolume = 80;
             if (s.LastPercent == null) s.LastPercent = new Dictionary<string, int>();
             if (s.IdleMinutes < 1 || s.IdleMinutes > 60) s.IdleMinutes = 2;
             if (!L.Languages.Any(kv => kv.Key == s.Language)) s.Language = "de";
@@ -457,7 +466,7 @@ namespace AkkuAnzeige
         {
             bool d = DarkWanted();
             menu.Renderer = new ToolStripProfessionalRenderer(new MenuColors(d)) { RoundedEdges = false };
-            menu.BackColor = Theme.Page(d);
+            menu.BackColor = Theme.Card(d);
             menu.ForeColor = Theme.Fore(d);
             menu.Font = new Font("Segoe UI", 9.5f);
             menu.ShowImageMargin = false;
@@ -647,7 +656,7 @@ namespace AkkuAnzeige
             }
             if (AutoAddDevices(l)) { changed = true; RebuildBars(); }
             if (changed) { try { Settings.Save(); } catch { } }
-            foreach (var b in bars) b.Invalidate();
+            UpdateBlink();
             CheckAlarms();
             UpdateTrayText();
             if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.UpdateDevices(l);
@@ -742,14 +751,76 @@ namespace AkkuAnzeige
             return res;
         }
 
+        // ----- kritischer Akkustand: blinkende Kachel + Zusatzalarm -----
+        HashSet<string> critWarned = new HashSet<string>();
+        int? pvCritLevel; bool? pvCritOn;
+        public bool CriticalOn { get { return pvCritOn ?? Settings.CriticalAlarm; } }
+        public int CriticalLevel { get { return pvCritLevel ?? Settings.CriticalLevel; } }
+
+        string CriticalSound
+        {
+            get { return !string.IsNullOrEmpty(Settings.CriticalFile) && File.Exists(Settings.CriticalFile) ? Settings.CriticalFile : SoundPack.Default; }
+        }
+
+        public void SetCriticalPreview(bool on, int level)
+        {
+            pvCritOn = on; pvCritLevel = level;
+            UpdateBlink();
+        }
+
+        // Kachel blinkt: verbunden (auch wenn unbenutzt/"grau"), laedt nicht, Akkustand auf oder unter der Grenze
+        public bool IsCritical(string id)
+        {
+            var d = Get(id);
+            return CriticalOn && d != null && d.Connected && d.Percent.HasValue && !d.Charging && d.Percent.Value <= CriticalLevel;
+        }
+
+        // Der Takt laeuft nur, solange wirklich eine Kachel kritisch ist (sonst keine zusaetzliche CPU-Last)
+        // Pulsieren: 0 = normale Kachel, 1 = voller Farbton (weiche Sinuskurve)
+        const int PulseMs = 1400;
+        System.Windows.Forms.Timer blinkTimer;
+        public float Pulse;
+
+        void UpdateBlink()
+        {
+            bool any = bars.Any(b => b.HasCritical);
+            if (blinkTimer == null)
+            {
+                blinkTimer = new System.Windows.Forms.Timer { Interval = 30 };
+                blinkTimer.Tick += delegate
+                {
+                    Pulse = (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * (Environment.TickCount & int.MaxValue) / PulseMs));
+                    foreach (var b in bars) if (b.Visible) b.InvalidateCritical();
+                };
+            }
+            if (any && !blinkTimer.Enabled) blinkTimer.Start();
+            else if (!any && blinkTimer.Enabled) blinkTimer.Stop();
+            if (!any) Pulse = 0;
+            foreach (var b in bars) b.Invalidate();
+        }
+
         void CheckAlarms()
         {
             var low = new List<KeyValuePair<string, int>>();
+            var crit = new List<KeyValuePair<string, int>>();
             foreach (var e in WatchedDevices())
             {
                 var d = Get(e.Id);
                 int? p = PercentOf(e.Id);
                 if (!p.HasValue) continue;
+                // kritisch: gespeicherte Werte, damit das Verschieben des Reglers (Vorschau) keinen Alarm ausloest
+                if (Settings.CriticalAlarm && !d.Charging && p.Value <= Settings.CriticalLevel && !critWarned.Contains(e.Id))
+                {
+                    critWarned.Add(e.Id);
+                    warned.Add(e.Id);
+                    crit.Add(new KeyValuePair<string, int>(e.Label, p.Value));
+                    continue;
+                }
+                if (critWarned.Contains(e.Id))
+                {
+                    if (!Settings.CriticalAlarm || d.Charging || p.Value >= Settings.CriticalLevel + 3) critWarned.Remove(e.Id);
+                    else continue; // ist schon als kritisch gemeldet -> nicht nochmal als "fast leer"
+                }
                 if (!warned.Contains(e.Id) && !d.Charging && p.Value <= WarnLevel)
                 {
                     warned.Add(e.Id);
@@ -759,6 +830,16 @@ namespace AkkuAnzeige
                 {
                     warned.Remove(e.Id);
                 }
+            }
+            if (crit.Count > 0)
+            {
+                // Zusatzalarm mit eigenem Sound und eigener Lautstaerke; gleichzeitig "fast leere" Geraete stehen mit im Text
+                var all = crit.Concat(low).ToList();
+                ShowAlarm(L.F("Akku kritisch: {0}", string.Join(", ", crit.Select(x => x.Key))),
+                          all.Count == 1 ? L.F("{0} hat nur noch {1} % Akku – sofort aufladen!", all[0].Key, all[0].Value)
+                                         : string.Join("\n", all.Select(x => L.F("{0}: noch {1} %", x.Key, x.Value))) + "\n" + L.T("Bitte sofort aufladen!"),
+                          CriticalSound, Settings.CriticalVolume);
+                return;
             }
             if (low.Count == 1)
                 ShowAlarm(L.F("Akku fast leer: {0}", low[0].Key), L.F("{0} hat nur noch {1} % Akku – bitte aufladen!", low[0].Key, low[0].Value));
@@ -830,6 +911,7 @@ namespace AkkuAnzeige
         public void EndPreview()
         {
             pvWarn = null; pvOrange = null; pvGreen = null; pvGray = null; pvIdle = null; pvIdleMin = null; pvColors = null;
+            pvCritOn = null; pvCritLevel = null;
             preview = null;
             RebuildBars();
         }
@@ -865,6 +947,7 @@ namespace AkkuAnzeige
             foreach (var b in bars.Where(x => !keep.Contains(x))) { b.Close(); b.Dispose(); }
             bars = keep;
             taskbarHook.Watch(bars.Count > 0);
+            UpdateBlink();
         }
 
         void OnDisplayChanged(object sender, EventArgs e)
@@ -990,6 +1073,7 @@ namespace AkkuAnzeige
             Settings.GreenFrom = green;
             Settings.GrayOffline = gray;
             pvWarn = null; pvOrange = null; pvGreen = null; pvGray = null; pvIdle = null; pvIdleMin = null;
+            pvCritOn = null; pvCritLevel = null;
             // Monitore, die das Fenster nicht kannte (z.B. gerade erst angeschlossen), behalten
             foreach (var k in Settings.KnownMonitors)
                 if (!monitors.Any(m => m.Id == k.Id)) monitors.Add(k);
@@ -1028,7 +1112,7 @@ namespace AkkuAnzeige
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             SystemEvents.UserPreferenceChanged -= OnUserPrefChanged;
-            pollTimer.Stop(); keepTimer.Stop(); updTimer.Stop();
+            pollTimer.Stop(); keepTimer.Stop(); updTimer.Stop(); if (blinkTimer != null) blinkTimer.Stop();
             if (switcher != null && !switcher.IsDisposed) switcher.Close();
             guardUntil = Environment.TickCount;
             taskbarHook.Watch(false);
@@ -1075,6 +1159,16 @@ namespace AkkuAnzeige
                 }
                 else ctx.Poll();
             };
+        }
+
+        // mindestens eine Kachel dieser Leiste ist kritisch (muss blinken)
+        public bool HasCritical { get { return cfg.Devices.Any(d => ctx.IsCritical(d.Id)); } }
+
+        // nur die kritischen Kacheln neu zeichnen (das Pulsieren laeuft mit rund 30 Bildern pro Sekunde)
+        public void InvalidateCritical()
+        {
+            for (int i = 0; i < cfg.Devices.Count; i++)
+                if (ctx.IsCritical(cfg.Devices[i].Id)) Invalidate(new Rectangle(i * (TileWidth + Gap), 0, TileWidth, ClientSize.Height));
         }
 
         // Kachel unter der Mausposition (-1 = Luecke zwischen zwei Kacheln)
@@ -1325,25 +1419,35 @@ namespace AkkuAnzeige
                     bool chg = online && info != null && info.Charging;
 
                     Color c;
-                    if (!pct.HasValue) c = Color.Gray;
+                    bool critical = ctx.IsCritical(en.Id);
+                    if (critical) c = ctx.LevelColor(pct.Value);           // kritisch: immer im eingestellten Farbton
+                    else if (!pct.HasValue) c = Color.Gray;
                     else if (!online && ctx.GrayOffline) c = Color.Gray;   // getrennt / Ruhemodus
                     else if (chg) c = ctx.ColorOf(Palette.Charging);
                     else c = ctx.LevelColor(pct.Value);
                     bool alarm = online && pct.HasValue && !chg && pct.Value <= ctx.WarnLevel;
 
+                    // Pulsieren: der Hintergrund blendet weich zum Farbton; Schrift und Symbol wechseln frueh auf gut lesbar
+                    float pulse = critical ? ctx.Pulse : 0;
+                    float inkT = Math.Min(1, pulse / 0.3f);
+                    Color contrast = c.GetBrightness() > 0.55f ? Color.FromArgb(20, 20, 20) : Color.White;
+                    Color ink = Modern.Mix(c, contrast, inkT);
+
                     g.SmoothingMode = SmoothingMode.None;
                     using (var path = RoundRect(r, (int)(6 * sc)))
-                    using (var bb = new SolidBrush(alarm ? ctx.AlarmBg : ctx.TileBg))
+                    using (var bb = new SolidBrush(Modern.Mix(alarm ? ctx.AlarmBg : ctx.TileBg, c, pulse)))
                         g.FillPath(bb, path);
 
-                    using (var cb = new SolidBrush(c))
+                    using (var nameBrush = new SolidBrush(Modern.Mix(ctx.Fg, contrast, inkT)))
+                    using (var barBack = new SolidBrush(Modern.Mix(ctx.BarBg, Modern.Mix(c, contrast, 0.45f), pulse)))
+                    using (var cb = new SolidBrush(ink))
                     {
                         g.DrawString(Icons.Glyph(en.Icon), fGlyph, cb, new RectangleF(r.X + 4 * sc, r.Y, 30 * sc, r.Height), sfCenter);
                         float tx = r.X + 38 * sc;
                         float textW = r.Right - tx - 4 * sc;
                         if (textW > 8)
                         {
-                            g.DrawString(en.Label, fName, fgb, new RectangleF(tx, r.Y + 2 * sc, textW, 17 * sc), sfName);
+                            g.DrawString(en.Label, fName, nameBrush, new RectangleF(tx, r.Y + 2 * sc, textW, 17 * sc), sfName);
                             string txt = pct.HasValue ? pct.Value + " %" : "--";
                             g.DrawString(txt, fPct, cb, new RectangleF(tx - 1 * sc, r.Y + 18 * sc, textW + 2 * sc, 20 * sc), sfName);
                             var sz = g.MeasureString(txt, fPct);
@@ -1353,7 +1457,7 @@ namespace AkkuAnzeige
                             float bx = tx + 58 * sc, bw = r.Right - 10 * sc - bx, by = r.Y + 26 * sc, bh = 5 * sc;
                             if (bw >= 18 * sc)
                             {
-                                g.FillRectangle(barb, bx, by, bw, bh);
+                                g.FillRectangle(barBack, bx, by, bw, bh);
                                 if (pct.HasValue) g.FillRectangle(cb, bx, by, bw * Math.Min(100, pct.Value) / 100f, bh);
                             }
                         }
@@ -1364,6 +1468,49 @@ namespace AkkuAnzeige
     }
 
     // ======================= Alarm: eigenes Fenster + Ton =======================
+    // Soundpack (CC0, siehe src\sounds\LICENSE.txt): in der App eingebettet, beim ersten Gebrauch nach %APPDATA% entpackt
+    static class SoundPack
+    {
+        public class Item
+        {
+            public string File, De, En;
+            public Item(string file, string de, string en) { File = file; De = de; En = en; }
+            public string Name { get { return L.Current == "en" ? En : De; } }
+        }
+
+        public static readonly Item[] Items =
+        {
+            new Item("piezo.mp3", "Piezo-Alarm", "Piezo alarm"),
+            new Item("co-detector.mp3", "CO-Melder", "CO detector"),
+            new Item("evacuation.mp3", "Räumungsalarm", "Evacuation alarm"),
+            new Item("buzzer.mp3", "Elektronischer Summer", "Electronic buzzer"),
+            new Item("digital-watch.mp3", "Digitaluhr-Alarm", "Digital watch alarm"),
+            new Item("short-buzzer.mp3", "Kurzer Summer", "Short buzzer")
+        };
+
+        static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AkkuAnzeige", "Sounds"); } }
+
+        // Pfad der entpackten Datei; null, wenn das Entpacken nicht klappt
+        public static string PathOf(Item it)
+        {
+            try
+            {
+                string f = Path.Combine(Dir, it.File);
+                var data = IconTools.Resource("AkkuAnzeige.sounds." + it.File);
+                if (data == null) return null;
+                if (!File.Exists(f) || new FileInfo(f).Length != data.Length)
+                {
+                    Directory.CreateDirectory(Dir);
+                    File.WriteAllBytes(f, data);
+                }
+                return f;
+            }
+            catch (Exception ex) { Program.LogError(ex); return null; }
+        }
+
+        public static string Default { get { return PathOf(Items[0]); } }
+    }
+
     static class AlarmSound
     {
         static byte[] wav;
@@ -1498,33 +1645,9 @@ namespace AkkuAnzeige
     }
 
     // ======================= Design (hell / dunkel) =======================
-    static class Theme
+    static partial class Theme
     {
-        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-        static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
-        [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-        static extern int SetWindowTheme(IntPtr h, string app, string idList);
 
-        public static bool SystemAppsDark()
-        {
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                    return k != null && Convert.ToInt32(k.GetValue("AppsUseLightTheme", 1)) == 0;
-            }
-            catch { return false; }
-        }
-
-        public static Color Back(bool d) { return d ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243); }
-        public static Color Page(bool d) { return d ? Color.FromArgb(43, 43, 43) : Color.White; }
-        public static Color Fore(bool d) { return d ? Color.FromArgb(235, 235, 235) : Color.FromArgb(25, 25, 25); }
-        public static Color Dim(bool d) { return d ? Color.FromArgb(150, 150, 150) : Color.DimGray; }
-        public static Color Input(bool d) { return d ? Color.FromArgb(56, 56, 56) : Color.White; }
-        public static Color Border(bool d) { return d ? Color.FromArgb(85, 85, 85) : Color.FromArgb(200, 200, 200); }
-        public static Color Accent(bool d) { return d ? Color.FromArgb(76, 160, 255) : Color.FromArgb(0, 103, 192); }
-        public static Color HeaderBack(bool d) { return d ? Color.FromArgb(50, 50, 50) : Color.FromArgb(240, 240, 240); }
-        public static Color Hover(bool d) { return d ? Color.FromArgb(61, 61, 61) : Color.FromArgb(229, 241, 251); }
-        public static Color Selected(bool d) { return d ? Color.FromArgb(0, 84, 153) : Color.FromArgb(204, 228, 247); }
 
         // Windows 11: abgerundete Ecken + Schatten fuer rahmenlose Fenster und Menues (aeltere Windows ignorieren das)
         public static void RoundCorners(IntPtr h, bool small)
@@ -1542,7 +1665,7 @@ namespace AkkuAnzeige
             if (f != null)
             {
                 f.BackColor = Back(d); f.ForeColor = Fore(d);
-                try { int v = d ? 1 : 0; DwmSetWindowAttribute(f.Handle, 20, ref v, 4); } catch { } // dunkle Titelleiste
+                ApplyTitle(f, d);
             }
             ApplyRec(root, d, Back(d));
         }
@@ -1563,7 +1686,7 @@ namespace AkkuAnzeige
                         else if (listHooked.Add(ch)) ch.HandleCreated += (s, e) => ApplyListTheme((Control)s);
                     }
                 }
-                else if (ch is GroupBox) { ch.ForeColor = Fore(d); }
+                else if (ch is GroupBox) { ch.BackColor = Card(d); ch.ForeColor = Fore(d); childBg = Card(d); }
                 else if (ch is Label)
                 {
                     ((Label)ch).UseMnemonic = false; // "&" als Zeichen anzeigen (z. B. "Bobohatt & Diabeetus")
@@ -1574,36 +1697,36 @@ namespace AkkuAnzeige
                 }
                 else if (ch is Button)
                 {
-                    var b = (Button)ch;
-                    if (d) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Input(d); b.ForeColor = Fore(d); b.FlatAppearance.BorderColor = Border(d); }
-                    else { b.FlatStyle = FlatStyle.Standard; b.UseVisualStyleBackColor = true; b.ForeColor = SystemColors.ControlText; }
+                    Theme.StyleButton((Button)ch, d);
                 }
-                else if (ch is CheckBox) { ch.ForeColor = Fore(d); }
+                else if (ch is CheckBox) { ch.BackColor = bg; ch.ForeColor = Fore(d); ch.Invalidate(); }
                 else if (ch is ComboBox)
                 {
                     var cb = (ComboBox)ch;
-                    cb.FlatStyle = d ? FlatStyle.Flat : FlatStyle.Standard;
-                    cb.BackColor = d ? Input(d) : SystemColors.Window;
-                    cb.ForeColor = d ? Fore(d) : SystemColors.WindowText;
+                    cb.FlatStyle = FlatStyle.Standard;
+                    cb.BackColor = Input(d);
+                    cb.ForeColor = Fore(d);
                     comboDark[cb] = d;
                     if (comboHooked.Add(cb)) OwnerDrawCombo(cb);
+                    listDark[cb] = d;
+                    if (cb.IsHandleCreated) ApplyListTheme(cb);
+                    else if (listHooked.Add(cb)) cb.HandleCreated += (s, e) => ApplyListTheme((Control)s);
                     cb.Invalidate();
                 }
-                else if (ch is NumericUpDown) { ch.BackColor = d ? Input(d) : SystemColors.Window; ch.ForeColor = d ? Fore(d) : SystemColors.WindowText; }
+                else if (ch is NumericUpDown) { ch.BackColor = Input(d); ch.ForeColor = Fore(d); }
                 else if (ch is TextBox)
                 {
-                    ch.BackColor = d ? Input(d) : SystemColors.Window; ch.ForeColor = d ? Fore(d) : SystemColors.WindowText;
-                    if (((TextBox)ch).Multiline) // Bildlaufleiste im passenden Design
-                    {
-                        listDark[ch] = d;
-                        if (ch.IsHandleCreated) ApplyListTheme(ch);
-                        else if (listHooked.Add(ch)) ch.HandleCreated += (s, e) => ApplyListTheme((Control)s);
-                    }
+                    ch.BackColor = Input(d); ch.ForeColor = Fore(d);
+                    // Rahmen und Bildlaufleiste im passenden Design
+                    listDark[ch] = d;
+                    if (ch.IsHandleCreated) ApplyListTheme(ch);
+                    else if (listHooked.Add(ch)) ch.HandleCreated += (s, e) => ApplyListTheme((Control)s);
                 }
                 else if (ch is ListView)
                 {
-                    ch.BackColor = d ? Color.FromArgb(38, 38, 38) : SystemColors.Window;
-                    ch.ForeColor = d ? Fore(d) : SystemColors.WindowText;
+                    ch.BackColor = Card(d);
+                    ch.ForeColor = Fore(d);
+                    ((ListView)ch).BorderStyle = BorderStyle.None;
                     // Scrollleisten-Design erst, wenn die Liste wirklich angelegt ist – ein vorzeitiger Zugriff auf
                     // .Handle bei versteckten Reitern fuehrt sonst dazu, dass die Liste nie gezeichnet wird.
                     listDark[ch] = d;
@@ -1611,7 +1734,7 @@ namespace AkkuAnzeige
                     else if (!listHooked.Contains(ch)) { listHooked.Add(ch); ch.HandleCreated += (s, e) => ApplyListTheme((Control)s); }
                     ch.Invalidate();
                 }
-                else if (ch is TrackBar || ch is ColorRangeBar) { ch.BackColor = bg; ch.ForeColor = Dim(d); }
+                else if (ch is AppleSlider || ch is ColorRangeBar || ch is Stepper) { ch.BackColor = bg; ch.ForeColor = Dim(d); }
                 ApplyRec(ch, d, childBg);
             }
         }
@@ -1630,14 +1753,15 @@ namespace AkkuAnzeige
                 bool sel = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
                 Color bg, fg;
                 if (!cb.Enabled) { bg = d ? Color.FromArgb(45, 45, 45) : SystemColors.Control; fg = d ? Fore(d) : SystemColors.GrayText; } // dunkel: weiss wie alle Texte
-                else if (sel) { bg = d ? Color.FromArgb(0, 84, 153) : SystemColors.Highlight; fg = d ? Color.White : SystemColors.HighlightText; }
-                else { bg = d ? Input(d) : SystemColors.Window; fg = d ? Fore(d) : SystemColors.WindowText; }
+                else if (sel) { bg = Accent(d); fg = Color.White; }
+                else { bg = Input(d); fg = Fore(d); }
                 using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
                 string text = e.Index >= 0 ? cb.GetItemText(cb.Items[e.Index]) : "";
                 TextRenderer.DrawText(e.Graphics, text, cb.Font, new Rectangle(e.Bounds.X + 3, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), fg,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             };
         }
+
 
         public static Color BorderFor(Control c) { return Border(c.BackColor.GetBrightness() < 0.5f || (c.Parent != null && c.Parent.BackColor.GetBrightness() < 0.5f)); }
 
@@ -1647,63 +1771,11 @@ namespace AkkuAnzeige
         {
             bool d;
             if (!listDark.TryGetValue(c, out d)) return;
-            try { SetWindowTheme(c.Handle, d ? "DarkMode_Explorer" : "Explorer", null); } catch { }
+            // Auswahlfelder und einzeilige Eingabefelder: dunkle Rahmen und Pfeile gibt es nur im Datei-Dialog-Design (CFD)
+            bool cfd = c is ComboBox || (c is TextBox && !((TextBox)c).Multiline);
+            try { SetWindowTheme(c.Handle, cfd ? (d ? "DarkMode_CFD" : "CFD") : (d ? (c is ListView ? "DarkMode_ItemsView" : "DarkMode_Explorer") : "Explorer"), null); } catch { }
         }
 
-        // Spaltenkoepfe selbst zeichnen (sonst bleiben sie im dunklen Modus hell)
-        public static void OwnerDrawHeader(ListView lv)
-        {
-            lv.OwnerDraw = true;
-            // letzte Spalte bis zum rechten Rand – sonst bleibt rechts im Spaltenkopf ein weisses Kaestchen
-            EventHandler fill = (s, e) =>
-            {
-                if (lv.Columns.Count == 0 || !lv.IsHandleCreated) return;
-                int used = 0;
-                for (int i = 0; i < lv.Columns.Count - 1; i++) used += lv.Columns[i].Width;
-                int w = lv.ClientSize.Width - used;
-                var last = lv.Columns[lv.Columns.Count - 1];
-                if (w > 40 && last.Width != w) last.Width = w;
-            };
-            lv.HandleCreated += fill;
-            lv.Resize += fill;
-            lv.Layout += (s, e) => fill(s, e);
-            lv.DrawItem += (s, e) => { };
-            // Zeilen selbst zeichnen: Schrift bleibt auch bei markierter Zeile gut lesbar (dunkel: weiss)
-            lv.DrawSubItem += (s, e) =>
-            {
-                bool d = lv.BackColor.GetBrightness() < 0.5f;
-                bool sel = e.Item.Selected;
-                var g = e.Graphics;
-                Rectangle b = e.Bounds;
-                if (e.ColumnIndex == 0) b.Width = lv.Columns[0].Width; // Spalte 0 meldet sonst die ganze Zeile
-                Color bg = sel ? (d ? Color.FromArgb(0, 84, 153) : Color.FromArgb(204, 228, 247)) : lv.BackColor;
-                Color fg = d ? Color.White : Color.FromArgb(20, 20, 20);
-                using (var bb = new SolidBrush(bg)) g.FillRectangle(bb, b);
-                var tr = new Rectangle(b.X + 6, b.Y, b.Width - 8, b.Height);
-                if (e.ColumnIndex == 0 && lv.CheckBoxes)
-                {
-                    var glyph = e.Item.Checked ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal
-                                               : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal;
-                    var sz = CheckBoxRenderer.GetGlyphSize(g, glyph);
-                    CheckBoxRenderer.DrawCheckBox(g, new Point(b.X + 4, b.Y + (b.Height - sz.Height) / 2), glyph);
-                    tr = new Rectangle(b.X + sz.Width + 9, b.Y, b.Width - sz.Width - 11, b.Height);
-                }
-                TextRenderer.DrawText(g, e.SubItem.Text, lv.Font, tr, fg,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            };
-            lv.DrawColumnHeader += (s, e) =>
-            {
-                bool d = lv.BackColor.GetBrightness() < 0.5f;
-                using (var bb = new SolidBrush(HeaderBack(d))) e.Graphics.FillRectangle(bb, e.Bounds);
-                using (var pen = new Pen(Border(d)))
-                {
-                    e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-                    e.Graphics.DrawLine(pen, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 5);
-                }
-                var r = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height);
-                TextRenderer.DrawText(e.Graphics, e.Header.Text, lv.Font, r, Fore(d), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            };
-        }
     }
 
     // ======================= Scrollbare Seite ohne Zeichenfehler =======================
@@ -1743,7 +1815,7 @@ namespace AkkuAnzeige
 
         void HookWheel(Control c)
         {
-            if (c is ComboBox || c is TrackBar || c is NumericUpDown)
+            if (c is ComboBox || c is AppleSlider || c is NumericUpDown)
                 c.MouseWheel += (s, e) =>
                 {
                     var cb = s as ComboBox;
@@ -1765,49 +1837,6 @@ namespace AkkuAnzeige
         }
     }
 
-    // ======================= Gruppenrahmen (selbst gezeichnet) =======================
-    // Der Windows-Rahmen ist im dunklen Design hellgrau und bekommt beim Scrollen Luecken.
-    class ThemedGroupBox : GroupBox
-    {
-        public ThemedGroupBox()
-        {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        }
-
-        // GroupBox ist in Windows "durchsichtig" (WS_EX_TRANSPARENT) -> beim Scrollen bleiben Bildreste stehen
-        protected override CreateParams CreateParams
-        {
-            get { var cp = base.CreateParams; cp.ExStyle &= ~0x20; return cp; }
-        }
-
-        // Elemente, die ueber den rechten Rand ragen, wuerden den Rahmen uebermalen -> kuerzen
-        protected override void OnLayout(LayoutEventArgs e)
-        {
-            base.OnLayout(e);
-            int max = Width - 3;
-            foreach (Control c in Controls)
-                if (c.Right > max && c.Left < max) c.Width = Math.Max(10, max - c.Left);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            using (var bg = new SolidBrush(BackColor)) g.FillRectangle(bg, ClientRectangle);
-            var ts = TextRenderer.MeasureText(Text, Font);
-            int top = ts.Height / 2;
-            using (var pen = new Pen(Theme.BorderFor(this)))
-            {
-                var r = new Rectangle(0, top, Width - 1, Height - top - 1);
-                g.DrawRectangle(pen, r);
-            }
-            if (!string.IsNullOrEmpty(Text))
-            {
-                var tr = new Rectangle(8, 0, ts.Width + 2, ts.Height);
-                using (var bg = new SolidBrush(BackColor)) g.FillRectangle(bg, tr);
-                TextRenderer.DrawText(g, Text, Font, tr, ForeColor, TextFormatFlags.Left | TextFormatFlags.NoPadding);
-            }
-        }
-    }
 
     // ======================= Eigene Reiter (lassen sich hell/dunkel faerben) =======================
     class SimpleTabs : Control
@@ -1817,7 +1846,7 @@ namespace AkkuAnzeige
         int sel = -1;
         public int SelectedIndex { get { return sel; } }
         List<Rectangle> hits = new List<Rectangle>();
-        const int HeaderH = 32;
+        const int HeaderH = 42;
         Color headerBack = Color.FromArgb(243, 243, 243), pageBack = Color.White, text = Color.Black,
               dim = Color.DimGray, accent = Color.FromArgb(0, 103, 192), line = Color.FromArgb(200, 200, 200);
 
@@ -1831,7 +1860,7 @@ namespace AkkuAnzeige
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            if (body != null) body.Bounds = new Rectangle(1, HeaderH, Math.Max(0, Width - 2), Math.Max(0, Height - HeaderH - 1));
+            if (body != null) body.Bounds = new Rectangle(0, HeaderH, Width, Math.Max(0, Height - HeaderH));
         }
 
         public void AddPage(Control p)
@@ -1864,40 +1893,34 @@ namespace AkkuAnzeige
             Invalidate();
         }
 
+        // Segment-Umschalter wie bei iOS: heller "Pillen"-Griff auf einer durchgehenden Leiste
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.Clear(headerBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             hits.Clear();
-            int x = 0;
-            Rectangle selRect = Rectangle.Empty;
+            if (Pages.Count == 0) return;
+            bool dark = headerBack.GetBrightness() < 0.5f;
+            var bar = new Rectangle(0, 2, Width - 1, HeaderH - 10);
+            using (var path = Modern.Round(bar, 9))
+            using (var b = new SolidBrush(Theme.Input(dark))) g.FillPath(b, path);
             using (var fSel = new Font(Font, FontStyle.Bold))
             {
+                var widths = Pages.Select(p => TextRenderer.MeasureText(p.Text, fSel).Width + 14).ToArray();
+                int extra = Math.Max(0, (bar.Width - 4 - widths.Sum()) / Pages.Count);
+                int x = bar.X + 2;
                 for (int i = 0; i < Pages.Count; i++)
                 {
-                    var f = i == sel ? fSel : Font;
-                    int w = TextRenderer.MeasureText(Pages[i].Text, fSel).Width + 22;
-                    var r = new Rectangle(x, 2, w, HeaderH - 2);
+                    int w = widths[i] + extra;
+                    var r = new Rectangle(x, bar.Y + 2, w, bar.Height - 4);
                     hits.Add(r);
                     if (i == sel)
-                    {
-                        selRect = r;
-                        using (var b = new SolidBrush(pageBack)) g.FillRectangle(b, r.X, r.Y, r.Width, r.Height + 1);
-                        using (var p = new Pen(line)) { g.DrawLine(p, r.Left, r.Top, r.Left, r.Bottom); g.DrawLine(p, r.Right, r.Top, r.Right, r.Bottom); }
-                        using (var b = new SolidBrush(accent)) g.FillRectangle(b, r.X, r.Y, r.Width + 1, 3);
-                    }
-                    TextRenderer.DrawText(g, Pages[i].Text, f, r, i == sel ? text : dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                    x += w + 2;
+                        using (var path = Modern.Round(r, 7))
+                        using (var b = new SolidBrush(dark ? Color.FromArgb(99, 99, 102) : Color.White)) g.FillPath(b, path);
+                    TextRenderer.DrawText(g, Pages[i].Text, i == sel ? fSel : Font, r, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    x += w;
                 }
-            }
-            using (var p = new Pen(line))
-            {
-                // Linie unter den Reitern (ausser unter dem gewaehlten) + Rahmen um den Inhalt
-                g.DrawLine(p, 0, HeaderH - 1, selRect.IsEmpty ? Width : selRect.Left, HeaderH - 1);
-                if (!selRect.IsEmpty) g.DrawLine(p, selRect.Right, HeaderH - 1, Width, HeaderH - 1);
-                g.DrawLine(p, 0, HeaderH - 1, 0, Height - 1);
-                g.DrawLine(p, Width - 1, HeaderH - 1, Width - 1, Height - 1);
-                g.DrawLine(p, 0, Height - 1, Width - 1, Height - 1);
             }
         }
 
@@ -1971,8 +1994,14 @@ namespace AkkuAnzeige
     // ======================= Farbbereichs-Linie (Rot | Orange | Gruen) =======================
     class ColorRangeBar : Control
     {
-        int orange = 30, green = 70, drag;
+        const int CritMin = 1, CritMax = 25;
+        int orange = 30, green = 70, crit = 5, drag; // drag: 1 = Orange, 2 = Gruen, 3 = Kritisch
+        bool critOn = true;
         public event EventHandler ValueChanged;
+
+        public int CriticalLevel { get { return crit; } set { crit = Math.Max(CritMin, Math.Min(CritMax, value)); Invalidate(); } }
+        // ausgeschaltet: Markierung nur noch angedeutet
+        public bool CriticalEnabled { get { return critOn; } set { critOn = value; Invalidate(); } }
         Color[] colors = { Palette.Default[Palette.Red], Palette.Default[Palette.Orange], Palette.Default[Palette.Green] };
         public void SetColors(Color red, Color orangeCol, Color greenCol) { colors = new[] { red, orangeCol, greenCol }; Invalidate(); }
 
@@ -1986,42 +2015,68 @@ namespace AkkuAnzeige
         public int OrangeFrom { get { return orange; } set { orange = Math.Max(1, Math.Min(99, value)); if (green <= orange) green = orange + 1; Invalidate(); } }
         public int GreenFrom { get { return green; } set { green = Math.Max(2, Math.Min(100, value)); if (orange >= green) orange = green - 1; Invalidate(); } }
 
-        RectangleF Track { get { return new RectangleF(12, 12, Width - 24, 10); } }
+        RectangleF Track { get { return new RectangleF(12, 18, Width - 24, 8); } }
         float X(int v) { var t = Track; return t.X + t.Width * v / 100f; }
         int V(float x) { var t = Track; return (int)Math.Round((x - t.X) / t.Width * 100f); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var t = Track;
-            using (var br = new SolidBrush(colors[0])) g.FillRectangle(br, X(0), t.Y, X(orange) - X(0), t.Height);
-            using (var br = new SolidBrush(colors[1])) g.FillRectangle(br, X(orange), t.Y, X(green) - X(orange), t.Height);
-            using (var br = new SolidBrush(colors[2])) g.FillRectangle(br, X(green), t.Y, X(100) - X(green), t.Height);
-            using (var pen = new Pen(Color.Silver))
+            bool dark = BackColor.GetBrightness() < 0.5f;
+            using (var path = Modern.Round(t, t.Height / 2))
+            {
+                var oldClip = g.Clip;
+                g.SetClip(path);
+                using (var br = new SolidBrush(colors[0])) g.FillRectangle(br, X(0), t.Y, X(orange) - X(0), t.Height);
+                using (var br = new SolidBrush(colors[1])) g.FillRectangle(br, X(orange), t.Y, X(green) - X(orange), t.Height);
+                using (var br = new SolidBrush(colors[2])) g.FillRectangle(br, X(green), t.Y, X(100) - X(green), t.Height);
+                // kleine Luecke im Balken um den Strich der kritischen Grenze
+                using (var br = new SolidBrush(BackColor)) g.FillRectangle(br, X(crit) - 3.5f, t.Y - 1, 7, t.Height + 2);
+                g.Clip = oldClip;
+            }
+            using (var pen = new Pen(Theme.Dim(dark)))
             using (var f = new Font("Segoe UI", 8f))
+            using (var br = new SolidBrush(Theme.Dim(dark)))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center })
             {
                 for (int v = 0; v <= 100; v += 10)
                 {
-                    g.DrawLine(pen, X(v), t.Bottom + 3, X(v), t.Bottom + (v % 50 == 0 ? 9 : 6));
-                    if (v % 25 == 0 || v == 0) g.DrawString(v + " %", f, Brushes.Gray, X(v), t.Bottom + 10, sf);
+                    g.DrawLine(pen, X(v), t.Bottom + 13, X(v), t.Bottom + (v % 50 == 0 ? 19 : 16));
+                    if (v % 25 == 0 || v == 0) g.DrawString(v + " %", f, br, X(v), t.Bottom + 20, sf);
                 }
             }
-            foreach (var v in new[] { orange, green })
+
+            // kritische Grenze: duenner Strich durch den Balken, oben und unten je ein Dreieck mit der Spitze zum Balken
+            float cx = X(crit), top = 4, tipTop = 12, bottom = 40, tipBottom = 32;
+            Color mark = critOn ? (dark ? Color.White : Color.FromArgb(29, 29, 31)) : Theme.Dim(dark);
+            using (var pen = new Pen(mark, 1.5f)) g.DrawLine(pen, cx, tipTop, cx, tipBottom);
+            using (var br = new SolidBrush(mark))
             {
-                float cx = X(v), cy = t.Y + t.Height / 2;
-                g.FillEllipse(Brushes.White, cx - 8, cy - 8, 16, 16);
-                using (var pen = new Pen(Color.FromArgb(70, 70, 70), 2)) g.DrawEllipse(pen, cx - 8, cy - 8, 16, 16);
+                g.FillPolygon(br, new[] { new PointF(cx - 6, top), new PointF(cx + 6, top), new PointF(cx, tipTop) });
+                g.FillPolygon(br, new[] { new PointF(cx - 6, bottom), new PointF(cx + 6, bottom), new PointF(cx, tipBottom) });
             }
+
+            foreach (var v in new[] { orange, green }) Modern.Knob(g, X(v), t.Y + t.Height / 2, 10, true);
         }
 
         void SetGrip(int which, int v)
         {
-            if (which == 1) v = Math.Max(1, Math.Min(green - 1, v));
-            else v = Math.Max(orange + 1, Math.Min(100, v));
-            if ((which == 1 ? orange : green) == v) return;
-            if (which == 1) orange = v; else green = v;
+            if (which == 3)
+            {
+                v = Math.Max(CritMin, Math.Min(CritMax, v));
+                if (crit == v) return;
+                crit = v;
+            }
+            else
+            {
+                if (which == 1) v = Math.Max(1, Math.Min(green - 1, v));
+                else v = Math.Max(orange + 1, Math.Min(100, v));
+                if ((which == 1 ? orange : green) == v) return;
+                if (which == 1) orange = v; else green = v;
+            }
             Invalidate();
             if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
         }
@@ -2029,8 +2084,11 @@ namespace AkkuAnzeige
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            float d1 = Math.Abs(e.X - X(orange)), d2 = Math.Abs(e.X - X(green));
-            drag = d1 < d2 || (d1 == d2 && e.X < X(orange)) ? 1 : 2;
+            float d1 = Math.Abs(e.X - X(orange)), d2 = Math.Abs(e.X - X(green)), d3 = Math.Abs(e.X - X(crit));
+            var t = Track;
+            bool onTriangle = (e.Y < t.Y || e.Y > t.Bottom) && d3 <= 10; // Griff an den Dreiecken, auch wenn ein Punkt daneben liegt
+            if (onTriangle || (d3 < d1 && d3 < d2)) drag = 3;
+            else drag = d1 < d2 || (d1 == d2 && e.X < X(orange)) ? 1 : 2;
             SetGrip(drag, V(e.X));
             Capture = true;
         }
@@ -2063,7 +2121,7 @@ namespace AkkuAnzeige
         List<Row> rows = new List<Row>();
         bool loading;
         CheckBox chkEn;
-        TrackBar trkSize;
+        AppleSlider trkSize;
         Label lblSize;
         ListView lv;
         TextBox txtLabel;
@@ -2083,13 +2141,13 @@ namespace AkkuAnzeige
             else state = entry.Name + "  ·  " + L.T("nicht verbunden – die Leiste erscheint automatisch, sobald er angeschlossen wird");
             var lblState = new Label { Text = state, Bounds = new Rectangle(12, 12, 610, 20), Font = new Font("Segoe UI Semibold", 9f) };
 
-            chkEn = new CheckBox { Text = L.T("Akku-Leiste auf diesem Monitor anzeigen"), Bounds = new Rectangle(12, 38, 400, 24), Checked = entry.Enabled };
+            chkEn = new ToggleSwitch { Text = L.T("Akku-Leiste auf diesem Monitor anzeigen"), Bounds = new Rectangle(12, 38, 400, 24), Checked = entry.Enabled };
             lblSize = new Label { Bounds = new Rectangle(12, 72, 600, 18) };
-            trkSize = new TrackBar { Minimum = 50, Maximum = 200, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Bounds = new Rectangle(12, 90, 430, 45), Value = Math.Max(50, Math.Min(200, entry.Size)) };
+            trkSize = new AppleSlider { Minimum = 50, Maximum = 200, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Bounds = new Rectangle(12, 90, 430, 45), Value = Math.Max(50, Math.Min(200, entry.Size)) };
             var lblSizeHint = new Label { Text = L.T("Die Höhe passt sich immer der Taskleiste an – der Regler ändert nur die Breite."), Bounds = new Rectangle(12, 134, 610, 18), ForeColor = Color.DimGray };
 
             var gDev = new ThemedGroupBox { Text = L.T("Geräte auf diesem Monitor"), Bounds = new Rectangle(8, 160, 624, 376) };
-            var lblHint = new Label { Text = L.T("Angehakte Geräte werden als Kachel angezeigt – in der Reihenfolge der Liste (Zeilen mit der Maus ziehen)."), Bounds = new Rectangle(12, 22, 600, 18) };
+            var lblHint = new Label { Text = L.T("Eingeschaltete Geräte werden als Kachel angezeigt – in der Reihenfolge der Liste (Zeilen mit der Maus ziehen)."), Bounds = new Rectangle(12, 22, 600, 18) };
             lv = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, HideSelection = false, MultiSelect = false, Bounds = new Rectangle(12, 44, 480, 280) };
             lv.Columns.Add(L.T("Anzeigename"), 130);
             lv.Columns.Add(L.T("Gerät"), 120);
@@ -2317,14 +2375,18 @@ namespace AkkuAnzeige
         AppCtx ctx;
         SimpleTabs tabs;
         List<MonitorPage> pages = new List<MonitorPage>();
-        TrackBar trk;
+        AppleSlider trk;
         Label lblTrk;
-        TrackBar trkVol;
+        AppleSlider trkVol;
         Label lblVol;
-        ComboBox cmbSound;
+        ComboBox cmbSound, cmbCritSound;
+        string critFile;
+        CheckBox chkCrit;
+        AppleSlider trkCritVol;
+        Label lblCrit, lblCritVol;
         string soundFile;
         CheckBox chkAuto, chkMin, chkGray, chkThemeAuto, chkIdle, chkQuick, chkUpdNotify, chkAutoUpd;
-        NumericUpDown numIdle;
+        Stepper numIdle;
         ComboBox cmbClose, cmbTheme, cmbLang;
         List<CheckBox> srcChecks = new List<CheckBox>();
         Label lblThemeMan;
@@ -2337,7 +2399,7 @@ namespace AkkuAnzeige
         {
             ctx = c;
             Text = L.T("Akku-Anzeige – Einstellungen");
-            Font = new Font("Segoe UI", 9f);
+            Font = Modern.UiFont(9f);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -2365,7 +2427,7 @@ namespace AkkuAnzeige
             // --- Grenzwerte ---
             var gen = new Panel { Text = L.T("Grenzwerte") };
             var gAlarm = new ThemedGroupBox { Text = L.T("Alarm (gilt für alle Monitore)"), Bounds = new Rectangle(8, 10, 624, 100) };
-            trk = new TrackBar { Minimum = 5, Maximum = 50, TickFrequency = 5, SmallChange = 1, LargeChange = 5, Bounds = new Rectangle(12, 24, 440, 45), Value = Math.Max(5, Math.Min(50, ctx.Settings.WarnLevel)) };
+            trk = new AppleSlider { Minimum = 5, Maximum = 50, TickFrequency = 5, SmallChange = 1, LargeChange = 5, Bounds = new Rectangle(12, 24, 440, 45), Value = Math.Max(5, Math.Min(50, ctx.Settings.WarnLevel)) };
             lblTrk = new Label { Bounds = new Rectangle(18, 70, 430, 20) };
             trk.ValueChanged += delegate { UpdateTrkLabel(); LimitsChanged(); };
             UpdateTrkLabel();
@@ -2378,48 +2440,51 @@ namespace AkkuAnzeige
             gAlarm.Controls.AddRange(new Control[] { trk, lblTrk, btnTest });
 
             // Farbbereiche: eine Linie mit Rot | Orange | Gruen und zwei Griffen
-            var gCol = new ThemedGroupBox { Text = L.T("Farbbereiche (gilt für alle Monitore)"), Bounds = new Rectangle(8, 120, 624, 164) };
-            colBar = new ColorRangeBar { Bounds = new Rectangle(12, 24, 600, 50) };
+            var gCol = new ThemedGroupBox { Text = L.T("Farbbereiche (gilt für alle Monitore)"), Bounds = new Rectangle(8, 120, 624, 196) };
+            colBar = new ColorRangeBar { Bounds = new Rectangle(12, 24, 600, 64) };
+            colBar.CriticalLevel = ctx.Settings.CriticalLevel;
+            colBar.CriticalEnabled = ctx.Settings.CriticalAlarm;
             colBar.OrangeFrom = ctx.Settings.OrangeFrom;
             colBar.GreenFrom = ctx.Settings.GreenFrom;
-            lblRed = new Label { Bounds = new Rectangle(16, 78, 190, 20), ForeColor = Color.FromArgb(225, 50, 50), Tag = "keep" };
-            lblOrange = new Label { Bounds = new Rectangle(214, 78, 200, 20), ForeColor = Color.FromArgb(235, 125, 0), Tag = "keep" };
-            lblGreen = new Label { Bounds = new Rectangle(422, 78, 190, 20), ForeColor = Color.FromArgb(50, 170, 80), Tag = "keep" };
-            var lblColHint = new Label { Text = L.T("Die beiden Griffe auf der Linie verschieben: links Rot, Mitte Orange, rechts Grün."), Bounds = new Rectangle(16, 102, 596, 18), ForeColor = Color.DimGray };
-            gCol.Controls.AddRange(new Control[] { colBar, lblRed, lblOrange, lblGreen, lblColHint });
-            colBar.ValueChanged += delegate { UpdateColLabels(); LimitsChanged(); };
+            lblRed = new Label { Bounds = new Rectangle(16, 90, 190, 20), ForeColor = Color.FromArgb(225, 50, 50), Tag = "keep" };
+            lblOrange = new Label { Bounds = new Rectangle(214, 90, 200, 20), ForeColor = Color.FromArgb(235, 125, 0), Tag = "keep" };
+            lblGreen = new Label { Bounds = new Rectangle(422, 90, 190, 20), ForeColor = Color.FromArgb(50, 170, 80), Tag = "keep" };
+            var lblColHint = new Label { Text = L.T("Die beiden Griffe auf der Linie verschieben: links Rot, Mitte Orange, rechts Grün."), Bounds = new Rectangle(16, 132, 596, 18), ForeColor = Color.DimGray };
+            lblCrit = new Label { Bounds = new Rectangle(16, 110, 596, 20) };
+            gCol.Controls.AddRange(new Control[] { colBar, lblRed, lblOrange, lblGreen, lblCrit, lblColHint });
+            colBar.ValueChanged += delegate { UpdateColLabels(); LimitsChanged(); CriticalChanged(); };
 
             // eigene Farben: Klick auf ein Feld oeffnet die Windows-Farbauswahl
             colors = ctx.SavedColors;
-            gCol.Controls.Add(new Label { Text = L.T("Farben:"), Bounds = new Rectangle(16, 130, 56, 20) });
+            gCol.Controls.Add(new Label { Text = L.T("Farben:"), Bounds = new Rectangle(16, 160, 56, 20) });
             string[] colNames = { L.T("Rot"), L.T("Orange"), L.T("Grün"), L.T("Laden") };
             colButtons = new Button[4];
             for (int i = 0; i < 4; i++)
             {
                 int slot = i;
-                var b = new Button { Text = "   " + colNames[i], Bounds = new Rectangle(72 + i * 106, 125, 100, 28), ImageAlign = ContentAlignment.MiddleLeft, TextAlign = ContentAlignment.MiddleRight };
+                var b = new Button { Text = "   " + colNames[i], Bounds = new Rectangle(72 + i * 106, 155, 100, 28), ImageAlign = ContentAlignment.MiddleLeft, TextAlign = ContentAlignment.MiddleRight };
                 b.Click += delegate { PickColor(slot, colNames[slot]); };
                 colButtons[i] = b;
                 gCol.Controls.Add(b);
             }
-            var btnColReset = new Button { Text = L.T("Standardfarben"), Bounds = new Rectangle(498, 125, 114, 28) };
+            var btnColReset = new Button { Text = L.T("Standardfarben"), Bounds = new Rectangle(498, 155, 114, 28) };
             btnColReset.Click += delegate { colors = new int[4]; ColorsChanged(); };
             gCol.Controls.Add(btnColReset);
             ColorsChanged();
             UpdateColLabels();
 
-            chkGray = new CheckBox
+            chkGray = new ToggleSwitch
             {
                 Text = L.T("Getrennte Geräte und Geräte im Ruhemodus grau anzeigen (letzter Akkustand bleibt sichtbar)"),
-                Bounds = new Rectangle(16, 294, 610, 24),
+                Bounds = new Rectangle(16, 326, 610, 24),
                 Checked = ctx.Settings.GrayOffline
             };
             chkGray.CheckedChanged += delegate { LimitsChanged(); };
 
             // Maus/Tastatur auch grau, wenn sie eine Weile nicht benutzt wurden (Beleuchtung aus)
-            chkIdle = new CheckBox { Text = L.T("Maus/Tastatur auch grau anzeigen, wenn sie unbenutzt sind seit"), Bounds = new Rectangle(16, 324, 420, 24), Checked = ctx.Settings.IdleGray };
-            numIdle = new NumericUpDown { Minimum = 1, Maximum = 60, Value = Math.Max(1, Math.Min(60, ctx.Settings.IdleMinutes)), Bounds = new Rectangle(436, 324, 56, 24) };
-            var lblIdleMin = new Label { Text = L.T("Minuten"), Bounds = new Rectangle(498, 328, 80, 20) };
+            chkIdle = new ToggleSwitch { Text = L.T("Maus/Tastatur auch grau anzeigen, wenn sie unbenutzt sind seit"), Bounds = new Rectangle(16, 354, 470, 24), Checked = ctx.Settings.IdleGray };
+            numIdle = new Stepper { Minimum = 1, Maximum = 60, Value = Math.Max(1, Math.Min(60, ctx.Settings.IdleMinutes)), Bounds = new Rectangle(490, 354, 92, 26) };
+            var lblIdleMin = new Label { Text = L.T("Minuten"), Bounds = new Rectangle(588, 358, 56, 20) };
             numIdle.Enabled = chkIdle.Checked;
             chkIdle.CheckedChanged += delegate { numIdle.Enabled = chkIdle.Checked; IdleChanged(); };
             numIdle.ValueChanged += delegate { IdleChanged(); };
@@ -2428,12 +2493,12 @@ namespace AkkuAnzeige
             {
                 Text = L.K("GRENZ_INFO",
                        "Alarm kommt für alle Geräte, die auf mindestens einem Monitor angezeigt werden – als eigenes Warnfenster " +
-                       "mit Warnton, das auch bei \"Nicht stören\", stummgeschalteten Benachrichtigungen und im Spielmodus erscheint.\n\n" +
+                       "mit Warnton, das auch bei \"Nicht stören\", stummgeschalteten Benachrichtigungen und im Spielmodus erscheint.\n" +
                        "Logitech-Geräte kommen aus G HUB – ohne G HUB aus LGSTray oder direkt vom Empfänger (HID++). " +
-                       "Bluetooth-Geräte erscheinen, sobald Windows ihren Akkustand kennt; AirPods/Beats über ihre Bluetooth-LE-Signale.\n\n" +
+                       "Bluetooth-Geräte erscheinen, sobald Windows ihren Akkustand kennt; AirPods/Beats über ihre Bluetooth-LE-Signale.\n" +
                        "Änderungen siehst du sofort als Vorschau. " +
                        "Gespeichert wird erst mit \"Übernehmen\" oder \"OK\" – \"Abbrechen\" verwirft sie."),
-                Bounds = new Rectangle(16, 364, 600, 160),
+                Bounds = new Rectangle(16, 392, 600, 130),
                 ForeColor = Color.DimGray
             };
             gen.Controls.AddRange(new Control[] { gAlarm, gCol, chkGray, chkIdle, numIdle, lblIdleMin, lblInfo });
@@ -2442,8 +2507,8 @@ namespace AkkuAnzeige
             // --- Einstellungen (Programm + Darstellung) ---
             var opt = new ScrollPage { Text = L.T("Einstellungen"), AutoScroll = true }; // scrollbar – Platz fuer weitere Bereiche
             var gProg = new ThemedGroupBox { Text = L.T("Programm"), Bounds = new Rectangle(8, 10, 608, 128) };
-            chkAuto = new CheckBox { Text = L.T("Mit Windows starten"), Bounds = new Rectangle(12, 24, 400, 24), Checked = AppCtx.AutostartEnabled };
-            chkMin = new CheckBox { Text = L.T("Minimiert starten (nur die Kacheln, ohne dieses Fenster)"), Bounds = new Rectangle(12, 52, 500, 24), Checked = ctx.Settings.StartMinimized };
+            chkAuto = new ToggleSwitch { Text = L.T("Mit Windows starten"), Bounds = new Rectangle(12, 24, 400, 24), Checked = AppCtx.AutostartEnabled };
+            chkMin = new ToggleSwitch { Text = L.T("Minimiert starten (nur die Kacheln, ohne dieses Fenster)"), Bounds = new Rectangle(12, 52, 500, 24), Checked = ctx.Settings.StartMinimized };
             var lblClose = new Label { Text = L.T("Beim Schließen des Fensters (X):"), Bounds = new Rectangle(14, 90, 200, 20) };
             cmbClose = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Bounds = new Rectangle(216, 86, 290, 24) };
             cmbClose.Items.AddRange(new object[] { L.T("Minimieren (läuft im Hintergrund weiter)"), L.T("Programm komplett beenden") });
@@ -2452,8 +2517,8 @@ namespace AkkuAnzeige
 
             // Taskleiste: Geraet per Klick auf die Kachel direkt tauschen
             var gBar = new ThemedGroupBox { Text = L.T("Taskleiste"), Bounds = new Rectangle(8, 148, 608, 76) };
-            chkQuick = new CheckBox { Text = L.T("Geräte direkt in der Taskleiste tauschen (Klick auf eine Kachel)"), Bounds = new Rectangle(12, 24, 580, 24), Checked = ctx.Settings.QuickSwitch };
-            var lblQuick = new Label { Text = L.T("Die Auswahl wird sofort gespeichert. Ausgeschaltet aktualisiert ein Klick nur die Akkustände."), Bounds = new Rectangle(32, 50, 566, 18), ForeColor = Color.DimGray };
+            chkQuick = new ToggleSwitch { Text = L.T("Geräte direkt in der Taskleiste tauschen (Klick auf eine Kachel)"), Bounds = new Rectangle(12, 24, 580, 24), Checked = ctx.Settings.QuickSwitch };
+            var lblQuick = new Label { Text = L.T("Die Auswahl wird sofort gespeichert. Ausgeschaltet aktualisiert ein Klick nur die Akkustände."), Bounds = new Rectangle(58, 50, 540, 18), ForeColor = Color.DimGray };
             gBar.Controls.AddRange(new Control[] { chkQuick, lblQuick });
 
             var gTheme = new ThemedGroupBox { Text = L.T("Darstellung"), Bounds = new Rectangle(8, 234, 608, 134) };
@@ -2462,7 +2527,7 @@ namespace AkkuAnzeige
             foreach (var kv in L.Languages) cmbLang.Items.Add(kv.Value);
             cmbLang.SelectedIndex = Math.Max(0, Array.FindIndex(L.Languages, kv => kv.Key == ctx.Settings.Language));
             var lblLangHint = new Label { Text = L.T("Die Sprache wird nach \"Übernehmen\" sofort umgestellt."), Bounds = new Rectangle(372, 100, 228, 30), ForeColor = Color.DimGray };
-            chkThemeAuto = new CheckBox { Text = L.T("Fensterdesign automatisch an Windows anpassen (heller / dunkler Modus)"), Bounds = new Rectangle(12, 24, 600, 24), Checked = ctx.Settings.ThemeAuto };
+            chkThemeAuto = new ToggleSwitch { Text = L.T("Fensterdesign automatisch an Windows anpassen (heller / dunkler Modus)"), Bounds = new Rectangle(12, 24, 600, 24), Checked = ctx.Settings.ThemeAuto };
             lblThemeMan = new Label { Text = L.T("Design, wenn nicht automatisch:"), Bounds = new Rectangle(32, 62, 190, 20) };
             cmbTheme = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Bounds = new Rectangle(224, 58, 140, 24) };
             cmbTheme.Items.AddRange(new object[] { L.T("Hell"), L.T("Dunkel") });
@@ -2474,14 +2539,14 @@ namespace AkkuAnzeige
             // Alarm-Ton: Lautstaerke + eigene Sounddatei
             var gSound = new ThemedGroupBox { Text = L.T("Alarm-Ton"), Bounds = new Rectangle(8, 378, 608, 152) };
             lblVol = new Label { Bounds = new Rectangle(14, 24, 400, 20) };
-            trkVol = new TrackBar { Minimum = 0, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Bounds = new Rectangle(12, 44, 440, 45), Value = Math.Max(0, Math.Min(100, ctx.Settings.AlarmVolume)) };
+            trkVol = new AppleSlider { Minimum = 0, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Bounds = new Rectangle(12, 44, 440, 45), Value = Math.Max(0, Math.Min(100, ctx.Settings.AlarmVolume)) };
             trkVol.ValueChanged += delegate { UpdateVolLabel(); };
             UpdateVolLabel();
             var btnPlay = new Button { Text = L.T("▶  Ton testen"), Bounds = new Rectangle(450, 44, 146, 32) };
             btnPlay.Click += delegate { AlarmSound.Play(soundFile, trkVol.Value); };
             var lblFile = new Label { Text = L.T("Sound:"), Bounds = new Rectangle(14, 98, 80, 20) };
             cmbSound = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Bounds = new Rectangle(96, 95, 294, 24), MaxDropDownItems = 20 };
-            FillSounds(ctx.Settings.AlarmFile);
+            FillSounds(cmbSound, ctx.Settings.AlarmFile);
             cmbSound.SelectedIndexChanged += delegate
             {
                 var si = cmbSound.SelectedItem as SoundItem;
@@ -2494,12 +2559,47 @@ namespace AkkuAnzeige
                 using (var dlg = new OpenFileDialog { Title = L.T("Alarm-Sounddatei wählen"), Filter = L.T("Audiodateien") + " (*.wav;*.mp3;*.wma;*.m4a;*.aac)|*.wav;*.mp3;*.wma;*.m4a;*.aac|" + L.T("Alle Dateien") + " (*.*)|*.*" })
                 {
                     if (!string.IsNullOrEmpty(soundFile) && File.Exists(soundFile)) dlg.InitialDirectory = Path.GetDirectoryName(soundFile);
-                    if (dlg.ShowDialog(this) == DialogResult.OK) FillSounds(dlg.FileName);
+                    if (dlg.ShowDialog(this) == DialogResult.OK) FillSounds(cmbSound, dlg.FileName);
                 }
             };
             btnStd.Click += delegate { cmbSound.SelectedIndex = 0; };
             var lblSoundHint = new Label { Text = L.T("Windows-Sound im Menü oder eigene Datei (WAV, MP3, WMA, M4A, AAC)."), Bounds = new Rectangle(14, 126, 600, 18), ForeColor = Color.DimGray };
             gSound.Controls.AddRange(new Control[] { lblVol, trkVol, btnPlay, lblFile, cmbSound, btnBrowse, btnStd, lblSoundHint });
+
+            // Kritischer Akkustand: blinkende Kachel + Zusatzalarm mit eigenem Sound und eigener Lautstaerke
+            var gCritAlarm = new ThemedGroupBox { Text = L.T("Kritischer Akkustand"), Bounds = new Rectangle(8, 540, 608, 178) };
+            chkCrit = new ToggleSwitch { Text = L.T("Bei kritischem Akkustand Kachel blinken lassen und Zusatzalarm abspielen"), Bounds = new Rectangle(12, 22, 580, 24), Checked = ctx.Settings.CriticalAlarm };
+            lblCritVol = new Label { Bounds = new Rectangle(14, 50, 400, 20) };
+            trkCritVol = new AppleSlider { Minimum = 0, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Bounds = new Rectangle(12, 70, 440, 45), Value = Math.Max(0, Math.Min(100, ctx.Settings.CriticalVolume)) };
+            trkCritVol.ValueChanged += delegate { UpdateCritVolLabel(); };
+            UpdateCritVolLabel();
+            var btnCritPlay = new Button { Text = L.T("▶  Ton testen"), Bounds = new Rectangle(450, 70, 146, 32) };
+            btnCritPlay.Click += delegate { AlarmSound.Play(critFile, trkCritVol.Value); };
+            var lblCritFile = new Label { Text = L.T("Sound:"), Bounds = new Rectangle(14, 124, 80, 20) };
+            cmbCritSound = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Bounds = new Rectangle(96, 121, 294, 24), MaxDropDownItems = 20 };
+            FillSounds(cmbCritSound, ctx.Settings.CriticalFile);
+            cmbCritSound.SelectedIndexChanged += delegate
+            {
+                var si = cmbCritSound.SelectedItem as SoundItem;
+                critFile = si != null ? si.Path : null;
+            };
+            var btnCritBrowse = new Button { Text = L.T("Durchsuchen …"), Bounds = new Rectangle(396, 119, 100, 28) };
+            var btnCritStd = new Button { Text = L.T("Standard"), Bounds = new Rectangle(502, 119, 94, 28) };
+            btnCritBrowse.Click += delegate
+            {
+                using (var dlg = new OpenFileDialog { Title = L.T("Alarm-Sounddatei wählen"), Filter = L.T("Audiodateien") + " (*.wav;*.mp3;*.wma;*.m4a;*.aac)|*.wav;*.mp3;*.wma;*.m4a;*.aac|" + L.T("Alle Dateien") + " (*.*)|*.*" })
+                {
+                    if (!string.IsNullOrEmpty(critFile) && File.Exists(critFile)) dlg.InitialDirectory = Path.GetDirectoryName(critFile);
+                    if (dlg.ShowDialog(this) == DialogResult.OK) FillSounds(cmbCritSound, dlg.FileName);
+                }
+            };
+            btnCritStd.Click += delegate { if (cmbCritSound.Items.Count > 0) cmbCritSound.SelectedIndex = 0; };
+            var lblCritHint = new Label { Text = L.T("Die Grenze stellst du im Reiter \"Grenzwerte\" ein."), Bounds = new Rectangle(14, 152, 580, 18), ForeColor = Color.DimGray };
+            var critControls = new Control[] { trkCritVol, btnCritPlay, cmbCritSound, btnCritBrowse, btnCritStd };
+            Action syncCrit = () => { foreach (var c2 in critControls) c2.Enabled = chkCrit.Checked; };
+            chkCrit.CheckedChanged += delegate { syncCrit(); colBar.CriticalEnabled = chkCrit.Checked; CriticalChanged(); };
+            syncCrit();
+            gCritAlarm.Controls.AddRange(new Control[] { chkCrit, lblCritVol, trkCritVol, btnCritPlay, lblCritFile, cmbCritSound, btnCritBrowse, btnCritStd, lblCritHint });
 
             new ToolTip { AutoPopDelay = 20000 }.SetToolTip(chkMin, L.K("OPT_INFO",
                        "Minimiert: Akku-Kacheln und Alarm laufen im Hintergrund weiter. Das Fenster öffnest du wieder über " +
@@ -2508,7 +2608,7 @@ namespace AkkuAnzeige
 
             // Datenquellen: welche (kompatiblen, installierten) Programme mit der Akku-Anzeige verknuepft sind.
             // "Treiber & Geräte suchen" erkennt nachtraeglich installierte Software und angeschlossene Hardware.
-            gSrc = new ThemedGroupBox { Text = L.T("Datenquellen (auf diesem PC gefunden)"), Bounds = new Rectangle(8, 540, 608, 118) };
+            gSrc = new ThemedGroupBox { Text = L.T("Datenquellen (auf diesem PC gefunden)"), Bounds = new Rectangle(8, 728, 608, 118) };
             lblSrcHint = new Label { Text = L.T("Nicht kompatible oder nicht installierte Programme erscheinen hier nicht."), Bounds = new Rectangle(14, 96, 430, 18), ForeColor = Color.DimGray, AutoEllipsis = true };
             btnScan = new Button { Text = L.T("Treiber && Geräte suchen"), Bounds = new Rectangle(450, 90, 146, 26) };
             btnScan.Click += delegate { ScanSources(); };
@@ -2518,9 +2618,9 @@ namespace AkkuAnzeige
 
             // Updates: Windows-Mitteilung + automatische Installation
             gUpd = new ThemedGroupBox { Text = L.T("Updates"), Bounds = new Rectangle(8, 668, 608, 118) };
-            chkUpdNotify = new CheckBox { Text = L.T("Windows-Mitteilung, wenn ein Update verfügbar ist"), Bounds = new Rectangle(12, 24, 580, 24), Checked = ctx.Settings.UpdateNotify };
-            chkAutoUpd = new CheckBox { Text = L.T("Updates automatisch herunterladen und installieren"), Bounds = new Rectangle(12, 50, 580, 24), Checked = ctx.Settings.AutoUpdate };
-            var lblUpdHint = new Label { Text = L.T("Vor der Installation fragt Windows einmal nach der Berechtigung. Während eines Vollbild-Spiels wird nicht installiert."), Bounds = new Rectangle(32, 76, 566, 36), ForeColor = Color.DimGray };
+            chkUpdNotify = new ToggleSwitch { Text = L.T("Windows-Mitteilung, wenn ein Update verfügbar ist"), Bounds = new Rectangle(12, 24, 580, 24), Checked = ctx.Settings.UpdateNotify };
+            chkAutoUpd = new ToggleSwitch { Text = L.T("Updates automatisch herunterladen und installieren"), Bounds = new Rectangle(12, 50, 580, 24), Checked = ctx.Settings.AutoUpdate };
+            var lblUpdHint = new Label { Text = L.T("Vor der Installation fragt Windows einmal nach der Berechtigung. Während eines Vollbild-Spiels wird nicht installiert."), Bounds = new Rectangle(58, 76, 540, 36), ForeColor = Color.DimGray };
             gUpd.Controls.AddRange(new Control[] { chkUpdNotify, chkAutoUpd, lblUpdHint });
 
             // Info: Version, Hersteller, Update-Suche (frueher eigenes Fenster)
@@ -2543,14 +2643,14 @@ namespace AkkuAnzeige
             gInfo.Controls.AddRange(new Control[] { pic, lblApp, lblVer, lblPow, btnUpd, btnWeb, btnLog, btnBug, lblUpd });
             spacer = new Label { Bounds = new Rectangle(8, 972, 10, 12) }; // etwas Abstand unten beim Scrollen
 
-            opt.Controls.AddRange(new Control[] { gProg, gBar, gTheme, gSound, gSrc, gUpd, gInfo, spacer });
+            opt.Controls.AddRange(new Control[] { gProg, gBar, gTheme, gSound, gCritAlarm, gSrc, gUpd, gInfo, spacer });
             LayoutOptGroups();
             optPage = opt;
             tabs.AddPage(opt);
 
             // --- unten ---
             var btnIdent = new Button { Text = L.T("Monitore identifizieren"), Bounds = new Rectangle(12, 634, 170, 30) };
-            var btnOk = new Button { Text = "OK", Bounds = new Rectangle(384, 634, 88, 30) };
+            var btnOk = new Button { Text = "OK", Bounds = new Rectangle(384, 634, 88, 30), Tag = "primary" };
             var btnApply = new Button { Text = L.T("Übernehmen"), Bounds = new Rectangle(478, 634, 88, 30) };
             var btnClose = new Button { Text = L.T("Abbrechen"), Bounds = new Rectangle(572, 634, 88, 30) };
             btnIdent.Click += delegate { Identify(); };
@@ -2645,12 +2745,21 @@ namespace AkkuAnzeige
             public override string ToString() { return Name; }
         }
 
-        // Auswahl: Standard-Warnton (Vorgabe) | eigene Datei | Windows-Sounds aus C:\Windows\Media
-        void FillSounds(string selectPath)
+        // Auswahl: Standard-Warnton (nur Hauptalarm) | Soundpack | eigene Datei | Windows-Sounds aus C:\Windows\Media
+        void FillSounds(ComboBox cb, string selectPath)
         {
-            cmbSound.BeginUpdate();
-            cmbSound.Items.Clear();
-            cmbSound.Items.Add(new SoundItem { Name = L.T("Standard-Warnton (Akku-Anzeige)"), Path = null });
+            bool critical = cb == cmbCritSound;
+            cb.BeginUpdate();
+            cb.Items.Clear();
+            if (!critical) cb.Items.Add(new SoundItem { Name = L.T("Standard-Warnton (Akku-Anzeige)"), Path = null });
+            var known = new List<string>();
+            foreach (var it in SoundPack.Items)
+            {
+                string p = SoundPack.PathOf(it);
+                if (p == null) continue;
+                known.Add(p);
+                cb.Items.Add(new SoundItem { Name = "Soundpack: " + it.Name, Path = p });
+            }
             var winFiles = new List<string>();
             try
             {
@@ -2658,23 +2767,25 @@ namespace AkkuAnzeige
                 winFiles = Directory.GetFiles(media, "*.wav").OrderBy(f => System.IO.Path.GetFileNameWithoutExtension(f)).ToList();
             }
             catch { }
-            bool isWin = !string.IsNullOrEmpty(selectPath) && winFiles.Any(f => string.Equals(f, selectPath, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrEmpty(selectPath) && !isWin)
-                cmbSound.Items.Add(new SoundItem
+            known.AddRange(winFiles);
+            if (!string.IsNullOrEmpty(selectPath) && !known.Any(f => string.Equals(f, selectPath, StringComparison.OrdinalIgnoreCase)))
+                cb.Items.Add(new SoundItem
                 {
                     Name = L.F("Eigene Datei: {0}", System.IO.Path.GetFileName(selectPath)) + (File.Exists(selectPath) ? "" : L.T(" (nicht gefunden)")),
                     Path = selectPath
                 });
             foreach (var f in winFiles)
-                cmbSound.Items.Add(new SoundItem { Name = "Windows: " + System.IO.Path.GetFileNameWithoutExtension(f), Path = f });
-            cmbSound.EndUpdate();
+                cb.Items.Add(new SoundItem { Name = "Windows: " + System.IO.Path.GetFileNameWithoutExtension(f), Path = f });
+            cb.EndUpdate();
+            if (cb.Items.Count == 0) return;
 
             int idx = 0;
             if (!string.IsNullOrEmpty(selectPath))
-                for (int i = 0; i < cmbSound.Items.Count; i++)
-                    if (string.Equals(((SoundItem)cmbSound.Items[i]).Path, selectPath, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
-            cmbSound.SelectedIndex = idx;
-            soundFile = ((SoundItem)cmbSound.Items[idx]).Path;
+                for (int i = 0; i < cb.Items.Count; i++)
+                    if (string.Equals(((SoundItem)cb.Items[i]).Path, selectPath, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+            cb.SelectedIndex = idx;
+            string sel = ((SoundItem)cb.Items[idx]).Path;
+            if (critical) critFile = sel; else soundFile = sel;
         }
 
         GroupBox gSrc, gUpd;
@@ -2721,6 +2832,7 @@ namespace AkkuAnzeige
             public Label Detail;        // Geraeteliste
             public bool Expanded;
             public int Lines;           // Zeilen der Geraeteliste
+            public bool Has;            // Quelle liefert gerade Geraete (Visible taugt nicht: auf versteckten Reitern immer false)
         }
         readonly List<SrcRow> srcRowList = new List<SrcRow>();
         readonly HashSet<string> srcExpanded = new HashSet<string>(); // bleibt bei neuem Aufbau (Suche) erhalten
@@ -2746,7 +2858,7 @@ namespace AkkuAnzeige
                 // neu gefundene Software nur anbieten (nicht anhaken); neu angeschlossene Hardware gleich nutzen
                 bool on = known ? srcState[src.Key] : (isNew && !src.BuiltIn ? false : Links.Enabled(src.Key));
                 var row = new SrcRow { Key = src.Key, Expanded = srcExpanded.Contains(src.Key) };
-                row.Check = new CheckBox { Text = src.Name + (isNew ? " (" + L.T("neu") + ")" : ""), Tag = src.Key, AutoEllipsis = true, Checked = on };
+                row.Check = new ToggleSwitch { Text = src.Name + (isNew ? " (" + L.T("neu") + ")" : ""), Tag = src.Key, AutoEllipsis = true, Checked = on };
                 row.Status = new Label { AutoEllipsis = true, Tag = "keep" };
                 row.Toggle = new Label { Visible = false, Tag = "keep", Cursor = Cursors.Hand, TextAlign = ContentAlignment.MiddleRight };
                 row.Detail = new Label { Visible = false, UseMnemonic = false };
@@ -2757,7 +2869,7 @@ namespace AkkuAnzeige
                 var rr = row;
                 EventHandler toggle = delegate
                 {
-                    if (!rr.Toggle.Visible) return;
+                    if (!rr.Has) return;
                     rr.Expanded = !rr.Expanded;
                     if (rr.Expanded) srcExpanded.Add(rr.Key); else srcExpanded.Remove(rr.Key);
                     RefreshSourceStatus();
@@ -2786,7 +2898,7 @@ namespace AkkuAnzeige
             if (srcs.Count == 0) parts.Add(L.T("Auf diesem PC wurde keine kompatible Quelle gefunden."));
             else if (manual) parts.Add(newOnes.Count > 0 ? L.F("Neu gefunden: {0}", string.Join(", ", newOnes)) : L.T("Nichts Neues gefunden."));
             else parts.Add(L.T("Nur was auf diesem PC gefunden wurde – Maus über einen Eintrag für Details."));
-            if (newSoft) parts.Add(L.T("Neue Software zum Verknüpfen anhaken und \"Übernehmen\"."));
+            if (newSoft) parts.Add(L.T("Neue Software zum Verknüpfen einschalten und \"Übernehmen\"."));
             lblSrcHint.Text = string.Join(" · ", parts);
             srcTip.SetToolTip(lblSrcHint, string.Join("\n", parts));
             RefreshSourceStatus(); // fuellt Status + Geraetelisten und ordnet die Zeilen an
@@ -2801,15 +2913,15 @@ namespace AkkuAnzeige
             foreach (var r in srcRowList)
             {
                 if (r.Check != null) r.Check.Bounds = new Rectangle(12, y, 228, 24);
-                if (r.Name != null) r.Name.Bounds = new Rectangle(30, y + 4, 210, 18);
-                r.Status.Bounds = new Rectangle(246, y + 4, r.Toggle != null && r.Toggle.Visible ? 250 : 350, 18);
-                r.Status.Cursor = r.Toggle != null && r.Toggle.Visible ? Cursors.Hand : Cursors.Default;
+                if (r.Name != null) r.Name.Bounds = new Rectangle(58, y + 4, 182, 18);
+                r.Status.Bounds = new Rectangle(246, y + 4, r.Has ? 250 : 350, 18);
+                r.Status.Cursor = r.Has ? Cursors.Hand : Cursors.Default;
                 if (r.Toggle != null) r.Toggle.Bounds = new Rectangle(500, y + 4, 96, 18);
                 y += 24;
                 if (r.Detail != null)
                 {
-                    bool show = r.Expanded && r.Toggle.Visible && r.Lines > 0;
-                    if (show) { r.Detail.Bounds = new Rectangle(36, y, 560, r.Lines * lineH + 2); y += r.Lines * lineH + 6; }
+                    bool show = r.Expanded && r.Has && r.Lines > 0;
+                    if (show) { r.Detail.Bounds = new Rectangle(58, y, 538, r.Lines * lineH + 2); y += r.Lines * lineH + 6; }
                     r.Detail.Visible = show;
                 }
             }
@@ -2884,6 +2996,7 @@ namespace AkkuAnzeige
                 // Geraeteliste (nur wenn die Quelle etwas liefert)
                 bool has = s != null && s.State == SourceState.Devices && r.Check.Checked && Links.Enabled(r.Key);
                 r.Toggle.Visible = has;
+                r.Has = has;
                 r.Toggle.Text = L.T("Geräte") + (r.Expanded ? "  ▾" : "  ▸");
                 r.Toggle.ForeColor = Theme.Accent(d);
                 r.Lines = has ? s.Ids.Count : 0;
@@ -2961,6 +3074,7 @@ namespace AkkuAnzeige
             lblRed.Text = L.F("Rot: 0 – {0} %", colBar.OrangeFrom - 1);
             lblOrange.Text = L.F("Orange: {0} – {1} %", colBar.OrangeFrom, colBar.GreenFrom - 1);
             lblGreen.Text = L.F("Grün: {0} – 100 %", colBar.GreenFrom);
+            lblCrit.Text = L.F("Kritisch (Strich mit Dreiecken): Blinken und Zusatzalarm bei {0} % oder weniger", colBar.CriticalLevel);
         }
 
         // Grenzwerte sofort als Vorschau auf den Kacheln zeigen
@@ -2968,6 +3082,17 @@ namespace AkkuAnzeige
         {
             if (!ready || colBar == null || chkGray == null) return;
             ctx.SetLimitPreview(trk.Value, colBar.OrangeFrom, colBar.GreenFrom, chkGray.Checked);
+        }
+
+
+
+        void UpdateCritVolLabel() { lblCritVol.Text = L.F("Lautstärke des Zusatzalarms: {0} %", trkCritVol.Value); }
+
+        // Blinken sofort als Vorschau auf den Kacheln (der Zusatzalarm kommt erst mit den gespeicherten Werten)
+        void CriticalChanged()
+        {
+            if (!ready || colBar == null || chkCrit == null) return;
+            ctx.SetCriticalPreview(chkCrit.Checked, colBar.CriticalLevel);
         }
 
         void IdleChanged()
@@ -2994,6 +3119,10 @@ namespace AkkuAnzeige
             ctx.Settings.IdleMinutes = (int)numIdle.Value;
             ctx.Settings.AlarmVolume = trkVol.Value;
             ctx.Settings.AlarmFile = soundFile;
+            ctx.Settings.CriticalAlarm = chkCrit.Checked;
+            ctx.Settings.CriticalLevel = colBar.CriticalLevel;
+            ctx.Settings.CriticalVolume = trkCritVol.Value;
+            ctx.Settings.CriticalFile = critFile;
             ctx.Settings.ThemeAuto = chkThemeAuto.Checked;
             ctx.Settings.ThemeDark = cmbTheme.SelectedIndex == 1;
             ctx.Settings.QuickSwitch = chkQuick.Checked;

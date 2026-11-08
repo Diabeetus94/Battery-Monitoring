@@ -1,5 +1,12 @@
 # Changelog – Akku-Anzeige
 
+## 1.3.3 Alpha – 08.11.2026
+- Neu: kritischer Akkustand – unterhalb einer einstellbaren Grenze (Standard 5 %) pulsiert die Kachel im eingestellten Farbton, dazu kommt ein Zusatzalarm
+- Die kritische Grenze wird direkt auf der Farblinie unter „Grenzwerte“ eingestellt (Strich mit zwei Dreiecken)
+- Zusatzalarm abschaltbar, mit eigenem Sound und eigener Lautstärke (Einstellungen → Kritischer Akkustand)
+- Neu: Soundpack mit 6 Alarm-Sounds (CC0, von BigSoundBank), auch für den normalen Alarm wählbar
+- Neues Design im Apple-Stil: Schalter wie beim iPhone, schlanke Schieberegler, abgerundete Karten, Segment-Reiter, runde Schaltflächen – auch im Setup
+
 ## 1.3.2.2 Alpha – 05.11.2026
 - Behoben: Das Rechtsklick-Menü der Kacheln schloss sich bei einem Klick daneben nicht – erst ein Klick auf eine Kachel, der dann auch die Geräteauswahl öffnete
 - Setup: gleiche Begriffe wie in der App („kompatibel“, „installiert – aber nicht kompatibel“)

@@ -168,10 +168,10 @@ namespace AkkuAnzeige
             var f = new Form
             {
                 Text = "Akku-Anzeige", FormBorderStyle = FormBorderStyle.FixedToolWindow, StartPosition = FormStartPosition.CenterScreen,
-                ClientSize = new Size(380, 70), TopMost = true, ShowInTaskbar = false, ControlBox = false, BackColor = Color.FromArgb(32, 32, 32)
+                ClientSize = new Size(380, 70), TopMost = true, ShowInTaskbar = false, ControlBox = false, BackColor = Theme.Back(Theme.SystemAppsDark())
             };
             var lbl = new Label { Text = S("Akku-Anzeige wird auf Version {0} aktualisiert …", "Updating Battery Display to version {0} …").Replace("{0}", Version),
-                                  Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White, Font = new Font("Segoe UI", 10f) };
+                                  Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Fore(Theme.SystemAppsDark()), Font = Modern.UiFont(10f) };
             f.Controls.Add(lbl);
             f.Show();
             Application.DoEvents();
@@ -229,13 +229,16 @@ namespace AkkuAnzeige
         ListView lvVend;
         Button btnInstall, btnCancel, btnUninstall;
         TextBox txtLog;
+        Panel header;
+        Label lblT, lblS, lblIntro, lblPath, lblCert;
+        GroupBox gVend, gOpt;
         static string S(string de, string en) { return SetupProgram.S(de, en); }
 
         public SetupForm()
         {
             bool inst = SetupProgram.IsInstalled;
             Text = "Akku-Anzeige " + SetupProgram.Version + " – Setup";
-            Font = new Font("Segoe UI", 9f);
+            Font = Modern.UiFont(9f);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -243,14 +246,14 @@ namespace AkkuAnzeige
             ClientSize = new Size(620, 590);
             try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
 
-            var header = new Panel { Bounds = new Rectangle(0, 0, 620, 84), BackColor = Color.FromArgb(32, 32, 32) };
+            header = new Panel { Bounds = new Rectangle(0, 0, 620, 84) };
             var pic = new PictureBox { Bounds = new Rectangle(18, 14, 56, 56), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
             try { pic.Image = new Icon(Icon, 64, 64).ToBitmap(); } catch { }
-            var lblT = new Label { Text = "Akku-Anzeige " + SetupProgram.Version, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 15f), Bounds = new Rectangle(88, 14, 500, 32), BackColor = Color.Transparent };
-            var lblS = new Label { Text = "© 2026 Bobohatt & Diabeetus · Powered by Claude.ai", ForeColor = Color.Silver, Bounds = new Rectangle(90, 50, 500, 20), BackColor = Color.Transparent, UseMnemonic = false };
+            lblT = new Label { Text = "Akku-Anzeige " + SetupProgram.Version, Font = new Font("Segoe UI Semibold", 15f), Bounds = new Rectangle(88, 14, 500, 32) };
+            lblS = new Label { Text = "© 2026 Bobohatt & Diabeetus · Powered by Claude.ai", Bounds = new Rectangle(90, 50, 500, 20), UseMnemonic = false };
             header.Controls.AddRange(new Control[] { pic, lblT, lblS });
 
-            var lblIntro = new Label
+            lblIntro = new Label
             {
                 Text = inst ? S("Akku-Anzeige ist bereits installiert. Mit \"Aktualisieren\" wird die neue Version eingespielt – deine Einstellungen bleiben erhalten.",
                                 "Battery Display is already installed. \"Update\" installs the new version – your settings are kept.")
@@ -260,9 +263,10 @@ namespace AkkuAnzeige
             };
 
             // Nur wirklich installierte Programme; kompatible koennen verknuepft werden (Haekchen)
-            var gVend = new GroupBox { Text = S("Erkannte Treiber-Software – Haken = mit Akku-Anzeige verknüpfen", "Detected driver software – checked = link with Battery Display"), Bounds = new Rectangle(14, 136, 592, 190) };
+            gVend = new ThemedGroupBox { Text = S("Erkannte Treiber-Software – Schalter an = mit Akku-Anzeige verknüpfen", "Detected driver software – switched on = linked with Battery Display"), Bounds = new Rectangle(14, 136, 592, 190) };
             lvVend = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Bounds = new Rectangle(10, 22, 572, 158), HeaderStyle = ColumnHeaderStyle.Nonclickable };
-            lvVend.Columns.Add("Software", 175); lvVend.Columns.Add("Status", 130); lvVend.Columns.Add(S("Hinweis", "Note"), 245);
+            lvVend.Columns.Add("Software", 175); lvVend.Columns.Add("Status", 190); lvVend.Columns.Add(S("Hinweis", "Note"), 185);
+            Theme.OwnerDrawHeader(lvVend);
             // Eingebaute Lesewege (Bluetooth, Logitech-Empfaenger, HyperX, DualSense, AirPods) brauchen keine Software und
             // sind automatisch aktiv – sie erscheinen in der App unter "Datenquellen", sobald passende Hardware da ist.
             foreach (var v in Vendors.Detect(false))
@@ -280,27 +284,27 @@ namespace AkkuAnzeige
             lvVend.ItemCheck += (s, e) => { if (lvVend.Items[e.Index].Tag == null) e.NewValue = CheckState.Unchecked; };
             gVend.Controls.Add(lvVend);
 
-            var gOpt = new GroupBox { Text = S("Optionen", "Options"), Bounds = new Rectangle(14, 334, 592, 112) };
-            chkDesktop = new CheckBox { Text = S("Desktop-Verknüpfung", "Desktop shortcut"), Checked = true, Bounds = new Rectangle(14, 24, 270, 24) };
-            chkStart = new CheckBox { Text = S("Eintrag im Startmenü", "Start menu entry"), Checked = true, Bounds = new Rectangle(14, 50, 270, 24) };
-            chkAuto = new CheckBox { Text = S("Mit Windows starten", "Start with Windows"), Checked = true, Bounds = new Rectangle(300, 24, 280, 24) };
-            chkRun = new CheckBox { Text = S("Nach der Installation starten", "Start after installation"), Checked = true, Bounds = new Rectangle(300, 50, 280, 24) };
-            var lblPath = new Label { Text = S("Ziel: ", "Target: ") + SetupProgram.InstallDir, Bounds = new Rectangle(16, 82, 560, 20), ForeColor = Color.DimGray };
+            gOpt = new ThemedGroupBox { Text = S("Optionen", "Options"), Bounds = new Rectangle(14, 334, 592, 112) };
+            chkDesktop = new ToggleSwitch { Text = S("Desktop-Verknüpfung", "Desktop shortcut"), Checked = true, Bounds = new Rectangle(14, 24, 270, 24) };
+            chkStart = new ToggleSwitch { Text = S("Eintrag im Startmenü", "Start menu entry"), Checked = true, Bounds = new Rectangle(14, 50, 270, 24) };
+            chkAuto = new ToggleSwitch { Text = S("Mit Windows starten", "Start with Windows"), Checked = true, Bounds = new Rectangle(300, 24, 280, 24) };
+            chkRun = new ToggleSwitch { Text = S("Nach der Installation starten", "Start after installation"), Checked = true, Bounds = new Rectangle(300, 50, 280, 24) };
+            lblPath = new Label { Text = S("Ziel: ", "Target: ") + SetupProgram.InstallDir, Bounds = new Rectangle(16, 82, 560, 20) };
             gOpt.Controls.AddRange(new Control[] { chkDesktop, chkStart, chkAuto, chkRun, lblPath });
 
-            var lblCert = new Label
+            lblCert = new Label
             {
                 Text = S("Hinweis: Damit die Kacheln auch über Startmenü und Taskleisten-Menüs sichtbar bleiben, wird das eigene Zertifikat der Akku-Anzeige in Windows als vertrauenswürdig eingetragen (wird bei der Deinstallation wieder entfernt).",
                          "Note: so that the tiles stay visible above the Start menu and taskbar menus, Battery Display's own certificate is added to Windows' trusted certificates (removed again on uninstall)."),
-                Bounds = new Rectangle(18, 452, 584, 48), ForeColor = Color.DimGray
+                Bounds = new Rectangle(18, 452, 584, 48)
             };
 
             txtLog = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Bounds = new Rectangle(18, 452, 584, 80), Visible = false };
 
             btnUninstall = new Button { Text = S("Deinstallieren", "Uninstall"), Bounds = new Rectangle(18, 544, 120, 32), Visible = inst };
-            btnInstall = new Button { Text = inst ? S("Aktualisieren", "Update") : S("Installieren", "Install"), Bounds = new Rectangle(380, 544, 110, 32) };
+            btnInstall = new Button { Text = inst ? S("Aktualisieren", "Update") : S("Installieren", "Install"), Bounds = new Rectangle(380, 544, 110, 32), Tag = "primary" };
             btnCancel = new Button { Text = S("Abbrechen", "Cancel"), Bounds = new Rectangle(496, 544, 110, 32) };
-            btnInstall.Click += delegate { DoInstall(lblCert); };
+            btnInstall.Click += delegate { DoInstall(); };
             btnCancel.Click += delegate { Close(); };
             btnUninstall.Click += delegate
             {
@@ -313,6 +317,8 @@ namespace AkkuAnzeige
 
             Controls.AddRange(new Control[] { header, lblIntro, gVend, gOpt, lblCert, txtLog, btnUninstall, btnInstall, btnCancel });
 
+            HandleCreated += delegate { ApplyDesign(); };
+
             // bestehende Installation: aktuelle Wahl uebernehmen
             if (inst)
             {
@@ -320,9 +326,28 @@ namespace AkkuAnzeige
             }
         }
 
+        // gleiches Design wie die App, folgt dem hellen/dunklen Windows-Modus
+        void ApplyDesign()
+        {
+            bool d = Theme.SystemAppsDark();
+            BackColor = Theme.Back(d); ForeColor = Theme.Fore(d);
+            Theme.ApplyTitle(this, d);
+            header.BackColor = Theme.Back(d);
+            lblT.ForeColor = Theme.Fore(d); lblS.ForeColor = Theme.Dim(d);
+            lblIntro.ForeColor = Theme.Fore(d); lblCert.ForeColor = Theme.Dim(d);
+            foreach (var g in new[] { gVend, gOpt }) { g.BackColor = Theme.Card(d); g.ForeColor = Theme.Fore(d); }
+            foreach (var c in new CheckBox[] { chkDesktop, chkStart, chkAuto, chkRun }) { c.BackColor = Theme.Card(d); c.ForeColor = Theme.Fore(d); }
+            lblPath.ForeColor = Theme.Dim(d);
+            lvVend.BackColor = Theme.Card(d); lvVend.ForeColor = Theme.Fore(d); lvVend.BorderStyle = BorderStyle.None;
+            Theme.ListDesign(lvVend, d);
+            txtLog.BackColor = Theme.Input(d); txtLog.ForeColor = Theme.Fore(d); txtLog.BorderStyle = BorderStyle.None;
+            Theme.ListDesign(txtLog, d);
+            foreach (var b in new[] { btnInstall, btnCancel, btnUninstall }) Theme.StyleButton(b, d);
+        }
+
         void Log(string s) { txtLog.AppendText(s + "\r\n"); Application.DoEvents(); }
 
-        void DoInstall(Label lblCert)
+        void DoInstall()
         {
             btnInstall.Enabled = false; btnCancel.Enabled = false; btnUninstall.Enabled = false;
             lblCert.Visible = false; txtLog.Visible = true;

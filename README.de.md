@@ -2,11 +2,11 @@
 
 # 🔋 Battery-Monitoring (Akku-Anzeige)
 
-> ⚠️ **Alpha-Version 1.3.2.2** – das Programm ist noch in der Testphase. Fehler bitte als *Issue* melden.
+> ⚠️ **Alpha-Version 1.3.3** – das Programm ist noch in der Testphase. Fehler bitte als *Issue* melden.
 >
 > ℹ️ **Nicht alle Geräte und Hersteller können getestet werden.** Getestet wird mit den Geräten, die uns selbst zur Verfügung stehen (vor allem Logitech über G HUB / Empfänger und Bluetooth-Kopfhörer). Andere Hersteller und Modelle sind teils ungetestet – siehe [Unterstützte Datenquellen](#unterstützte-datenquellen). Wenn dein Gerät nicht oder falsch angezeigt wird, melde es gern als *Issue*.
 
-### ⬇️ [Download: AkkuAnzeige-Setup-1.3.2.2-alpha.exe](https://github.com/Diabeetus94/Battery-Monitoring/releases)
+### ⬇️ [Download: AkkuAnzeige-Setup-1.3.3-alpha.exe](https://github.com/Diabeetus94/Battery-Monitoring/releases)
 *(Releases → neueste Version → Assets)*
 
 **Akku-Anzeige** zeigt die Akkustände deiner drahtlosen Geräte – Maus, Tastatur, Kopfhörer, Lautsprecher, Controller … – als kleine Kacheln **direkt auf der Windows-Taskleiste**. Kein Öffnen von Hersteller-Apps mehr, kein Suchen im Infobereich: Du siehst jederzeit auf einen Blick, wie voll deine Akkus sind, und wirst rechtzeitig gewarnt, bevor einer leer ist.
@@ -42,7 +42,9 @@
 | 🎨 **Farben nach Akkustand** | Grün / Orange / Rot – die Grenzen stellst du selbst auf einer Farblinie ein. Beim Laden blau. |
 | 💤 **Standby-Erkennung** | Getrennte Geräte oder Geräte im Standby werden grau angezeigt – der zuletzt bekannte Akkustand bleibt sichtbar. |
 | 🔔 **Eigener Alarm** | Eigenes Warnfenster mit Warnton auf allen Monitoren – kommt auch bei *Nicht stören*, stummgeschalteten Benachrichtigungen und im Spielmodus. |
-| 🔊 **Alarm-Ton** | Lautstärke einstellbar, Standard-Warnton, alle Windows-Sounds oder eine eigene Datei (WAV, MP3, WMA, M4A, AAC). |
+| 🔊 **Alarm-Ton** | Lautstärke einstellbar, Standard-Warnton, Soundpack mit 6 Alarm-Sounds, alle Windows-Sounds oder eine eigene Datei (WAV, MP3, WMA, M4A, AAC). |
+| 🚨 **Kritischer Akkustand** | Unter einer einstellbaren Grenze (Standard 5 %) pulsiert die Kachel, dazu kommt ein Zusatzalarm mit eigenem Sound und eigener Lautstärke (abschaltbar). |
+| ✨ **Modernes Design** | Schalter wie beim iPhone, schlanke Regler, abgerundete Karten – im hellen und dunklen Modus, auch im Setup. |
 | 🌗 **Hell / Dunkel** | Das Fenster passt sich automatisch an den Windows-Modus an (oder fest hell / dunkel). |
 | 🌍 **Sprachen** | Deutsch und Englisch. |
 | 🎮 **Spiele** | Bei Vollbild-Spielen blendet sich die Leiste automatisch aus. |
@@ -72,6 +74,7 @@ Die Leiste sitzt links auf der Taskleiste. Jede Kachel zeigt **Symbol, Gerätena
 | 🟠 Orange | mittel (Standard 30–69 %) |
 | 🔴 Rot | niedrig (Standard unter 30 %) – unterhalb der Alarm-Grenze zusätzlich rot hinterlegt |
 | 🔵 Blau | Gerät lädt |
+| 🚨 Pulsierend | kritischer Akkustand – die Kachel blendet weich zum eingestellten Farbton und zurück |
 | ⚪ Grau | Gerät getrennt / im Standby – letzter Akkustand bleibt stehen |
 
 - **Linksklick** auf eine Kachel: Direkt darüber öffnet sich ein kleines Fenster mit allen Geräten – ein Klick setzt das gewählte Gerät in diese Kachel und speichert es sofort. Wird das Gerät schon in einer anderen Kachel angezeigt, tauschen die beiden Kacheln die Plätze (*↔ Kachel 2*). Abschaltbar unter *Einstellungen → Taskleiste*; dann aktualisiert ein Linksklick nur die Akkustände.
@@ -98,7 +101,7 @@ Für jeden Monitor gibt es einen eigenen Reiter – auch für ausgeschaltete ode
 - **Akku-Leiste auf diesem Monitor anzeigen** – Leiste an/aus pro Monitor
 - **Breite der Kacheln** (50–200 %) – die Höhe richtet sich immer nach der Taskleiste
 - **Geräteliste** – alle gefundenen drahtlosen Geräte mit Verbindung und Akkustand
-  - ☑ **Haken** = Gerät wird als Kachel angezeigt
+  - **Schalter an** = Gerät wird als Kachel angezeigt
   - **Reihenfolge** per Maus ziehen oder mit *Nach oben / Nach unten*
   - **Anzeigename** und **Symbol** (Maus, Tastatur, Kopfhörer, Lautsprecher, Controller, Handy, Bluetooth) frei wählbar
   - *Geräte neu suchen* – neue Geräte sofort einlesen
@@ -119,6 +122,7 @@ Ausgeschalteter Monitor – kann schon vorab eingerichtet werden:
 
 - **Alarm** – ab welchem Akkustand gewarnt wird (5–50 %), mit *Test-Alarm*
 - **Farbbereiche** – eine Linie mit zwei Griffen teilt Rot / Orange / Grün auf; die aktuellen Bereiche stehen darunter
+- **Kritischer Akkustand** – der dünne Strich mit den zwei Dreiecken auf derselben Linie (1–25 %, Standard 5 %): darunter pulsiert die Kachel und der Zusatzalarm kommt
 - **Farben** – Klick auf Rot, Orange, Grün oder Laden öffnet die Windows-Farbauswahl für eine eigene Farbe; *Standardfarbe* in der Farbauswahl bzw. *Standardfarben* daneben stellt die ursprünglichen Farben wieder her
 - **Getrennte Geräte und Geräte im Ruhemodus grau anzeigen** – der letzte Akkustand bleibt sichtbar
 - **Maus/Tastatur auch grau anzeigen, wenn sie unbenutzt sind seit … Minuten** – optional (z. B. wenn die Beleuchtung ausgeht, das Gerät aber noch verbunden ist)
@@ -142,9 +146,13 @@ Ausgeschalteter Monitor – kann schon vorab eingerichtet werden:
   - *Ton testen*
 Weiter unten auf derselben Seite:
 
-![Einstellungen – Datenquellen, Updates, Info](docs/screenshots/de/tab6.png)
+![Einstellungen – Kritischer Akkustand, Datenquellen](docs/screenshots/de/tab6.png)
 
-- **Datenquellen (auf diesem PC gefunden)** – nur, was es auf diesem PC wirklich gibt: eingebaute Lesewege erscheinen nur, wenn passende Hardware angeschlossen ist, Hersteller-Software nur, wenn sie installiert ist. Jede Quelle zeigt einen Live-Status (siehe [Statusmeldungen](#statusmeldungen-der-datenquellen)). Ein Klick auf **Geräte ▸** zeigt, welche Geräte eine Quelle liefert – mit Akkustand und Zustand. *Treiber & Geräte suchen* findet nachträglich installierte Software und Geräte: neue erscheinen mit *(neu)* – anhaken und *Übernehmen*, ohne Neuinstallation.
+![Einstellungen – Datenquellen, Updates, Info](docs/screenshots/de/tab7.png)
+
+- **Kritischer Akkustand** – pulsierende Kachel und Zusatzalarm ein-/ausschalten, eigene *Lautstärke*, *Ton testen* und eigener *Sound*: [Soundpack](src/sounds/LICENSE.txt) (6 Sounds von BigSoundBank, CC0), Windows-Sounds oder eigene Datei. Pro Gerät kommt der Zusatzalarm einmal – erneut erst, wenn es geladen wurde oder wieder mindestens 3 % über der Grenze lag.
+
+- **Datenquellen (auf diesem PC gefunden)** – nur, was es auf diesem PC wirklich gibt: eingebaute Lesewege erscheinen nur, wenn passende Hardware angeschlossen ist, Hersteller-Software nur, wenn sie installiert ist. Jede Quelle zeigt einen Live-Status (siehe [Statusmeldungen](#statusmeldungen-der-datenquellen)). Ein Klick auf **Geräte ▸** zeigt, welche Geräte eine Quelle liefert – mit Akkustand und Zustand. *Treiber & Geräte suchen* findet nachträglich installierte Software und Geräte: neue erscheinen mit *(neu)* – einschalten und *Übernehmen*, ohne Neuinstallation.
 - **Updates**
   - *Windows-Mitteilung, wenn ein Update verfügbar ist* – etwa eine Minute nach dem Start und danach alle 6 Stunden; ein Klick auf die Mitteilung öffnet das Update-Fenster
   - *Updates automatisch herunterladen und installieren* (standardmäßig aus) – Windows fragt einmal nach der Berechtigung; während eines Vollbild-Spiels wird nicht installiert
@@ -181,7 +189,7 @@ Außerdem sucht die App selbst nach Updates und zeigt eine **Windows-Mitteilung*
 ## Installation
 
 1. Unter **[Releases](https://github.com/Diabeetus94/Battery-Monitoring/releases)** die Datei `AkkuAnzeige-Setup-<version>.exe` herunterladen und starten.
-2. Das Setup zeigt die **installierte, kompatible Treiber-Software** – mit Haken wird sie verknüpft.
+2. Das Setup zeigt die **installierte, kompatible Treiber-Software** – eingeschaltet wird sie verknüpft.
 3. Optionen wählen (Desktop-Verknüpfung, Startmenü, Mit Windows starten) → **Installieren**.
 
 ![Setup](docs/screenshots/de/setup.png)
@@ -219,8 +227,8 @@ Alle eingebauten Quellen *lesen* nur – sie ändern keine Einstellungen am Ger�
 | ✔ kompatibel · Ersatz, wird gerade nicht gebraucht | Ersatzquelle, z. B. *Logitech direkt*, solange G HUB läuft |
 | ⚠ **kompatibel · Programm läuft nicht** (orange) | z. B. G HUB ist installiert, aber nicht gestartet |
 | ⚠ **kompatibel · antwortet gerade nicht** (orange) | das Programm läuft, gibt aber keine Antwort (z. B. während es sich aktualisiert) |
-| – kompatibel · ausgeschaltet | du hast den Haken herausgenommen |
-| ✖ **installiert – aber nicht kompatibel** (grau, ohne Haken) | z. B. Razer Synapse oder Corsair iCUE: erkannt, aber Akkustände können wir daraus noch nicht lesen |
+| – kompatibel · ausgeschaltet | du hast die Quelle ausgeschaltet |
+| ✖ **installiert – aber nicht kompatibel** (grau, ohne Schalter) | z. B. Razer Synapse oder Corsair iCUE: erkannt, aber Akkustände können wir daraus noch nicht lesen |
 
 Der Status wird alle 5 Sekunden aktualisiert, solange das Fenster offen ist.
 
@@ -266,6 +274,8 @@ Das Skript kompiliert App und Setup, signiert beide mit dem lokalen Zertifikat �
 | `src/Update.cs` | Update herunterladen, prüfen und installieren; Changelog-Fenster |
 | `src/BugReport.cs` | „Bug melden“ (Weiterleitung zu GitHub) |
 | `src/Lang.cs` | Übersetzungen |
+| `src/Modern.cs` | moderne Bedienelemente und Farben (App und Setup) |
+| `src/sounds/` | Soundpack (CC0, siehe `LICENSE.txt`) |
 | `src/Vendors.cs` | Erkennung installierter Treiber-Software, Verknüpfungen |
 | `src/Setup.cs` | Installationsprogramm |
 | `src/AssemblyInfo.cs` | Version und Hersteller (gemeinsam für App und Setup) |

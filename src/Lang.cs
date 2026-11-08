@@ -65,7 +65,7 @@ namespace AkkuAnzeige
             { "Breite der Kacheln: {0} %", "Tile width: {0} %" },
             { "Die Höhe passt sich immer der Taskleiste an – der Regler ändert nur die Breite.", "The height always matches the taskbar – the slider only changes the width." },
             { "Geräte auf diesem Monitor", "Devices on this monitor" },
-            { "Angehakte Geräte werden als Kachel angezeigt – in der Reihenfolge der Liste (Zeilen mit der Maus ziehen).", "Checked devices are shown as tiles – in list order (drag rows with the mouse)." },
+            { "Eingeschaltete Geräte werden als Kachel angezeigt – in der Reihenfolge der Liste (Zeilen mit der Maus ziehen).", "Devices switched on are shown as tiles – in list order (drag rows with the mouse)." },
             { "Anzeigename", "Display name" }, { "Gerät", "Device" }, { "Verbindung", "Connection" }, { "Akku", "Battery" },
             { "▲  Nach oben", "▲  Move up" }, { "▼  Nach unten", "▼  Move down" }, { "Geräte neu suchen", "Search devices" },
             { "Anzeigename:", "Display name:" }, { "Symbol:", "Icon:" },
@@ -83,7 +83,7 @@ namespace AkkuAnzeige
             { "Getrennte Geräte und Geräte im Ruhemodus grau anzeigen (letzter Akkustand bleibt sichtbar)", "Show disconnected and sleeping devices in gray (last battery level stays visible)" },
             { "Maus/Tastatur auch grau anzeigen, wenn sie unbenutzt sind seit", "Also show mouse/keyboard in gray when unused for" },
             { "Minuten", "minutes" },
-            { "GRENZ_INFO", "The alarm applies to every device shown on at least one monitor – as its own warning window with a warning sound that also appears with \"Do not disturb\", muted notifications and in game mode.\n\nLogitech devices come from G HUB – without G HUB from LGSTray or directly from the receiver (HID++). Bluetooth devices appear as soon as Windows knows their battery level; AirPods/Beats via their Bluetooth LE broadcasts.\n\nChanges are shown immediately as a preview. They are only saved with \"Apply\" or \"OK\" – \"Cancel\" discards them." },
+            { "GRENZ_INFO", "The alarm applies to every device shown on at least one monitor – as its own warning window with a warning sound that also appears with \"Do not disturb\", muted notifications and in game mode.\nLogitech devices come from G HUB – without G HUB from LGSTray or directly from the receiver (HID++). Bluetooth devices appear as soon as Windows knows their battery level; AirPods/Beats via their Bluetooth LE broadcasts.\nChanges are shown immediately as a preview. They are only saved with \"Apply\" or \"OK\" – \"Cancel\" discards them." },
 
             // Einstellungen
             { "Einstellungen", "Settings" },
@@ -200,9 +200,18 @@ namespace AkkuAnzeige
             { "Neu gefunden: {0}", "Newly found: {0}" },
             { "Nichts Neues gefunden.", "Nothing new found." },
             { "Nur was auf diesem PC gefunden wurde – Maus über einen Eintrag für Details.", "Only what was found on this PC – hover an entry for details." },
-            { "Neue Software zum Verknüpfen anhaken und \"Übernehmen\".", "Check new software to link it and click \"Apply\"." },
+            { "Neue Software zum Verknüpfen einschalten und \"Übernehmen\".", "Switch new software on to link it and click \"Apply\"." },
             // Status je Datenquelle
             { "installiert – aber nicht kompatibel", "installed – but not compatible" },
+            // Kritischer Akkustand
+            { "Kritischer Akkustand", "Critical battery level" },
+            { "Kritisch (Strich mit Dreiecken): Blinken und Zusatzalarm bei {0} % oder weniger", "Critical (line with triangles): flashing and extra alarm at {0} % or less" },
+            { "Bei kritischem Akkustand Kachel blinken lassen und Zusatzalarm abspielen", "At critical battery level, flash the tile and play an extra alarm" },
+            { "Lautstärke des Zusatzalarms: {0} %", "Extra alarm volume: {0} %" },
+            { "Die Grenze stellst du im Reiter \"Grenzwerte\" ein.", "The threshold is set on the \"Thresholds\" tab." },
+            { "Akku kritisch: {0}", "Battery critical: {0}" },
+            { "{0} hat nur noch {1} % Akku – sofort aufladen!", "{0} has only {1} % battery left – charge it now!" },
+            { "Bitte sofort aufladen!", "Please charge now!" },
             { "Gelieferte Geräte anzeigen", "Show delivered devices" },
             { "Geräte", "Devices" },
             { "kompatibel · ausgeschaltet", "compatible · turned off" },

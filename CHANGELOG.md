@@ -1,5 +1,12 @@
 # Changelog – Akku-Anzeige (Battery Display)
 
+## 1.3.3 Alpha – 2026-11-08
+- New: critical battery level – below an adjustable threshold (default 5 %) the tile pulses in the selected color and an extra alarm plays
+- The critical threshold is set directly on the color line under "Thresholds" (line with two triangles)
+- Extra alarm can be turned off and has its own sound and volume (Settings → Critical battery level)
+- New: sound pack with 6 alarm sounds (CC0, from BigSoundBank), also selectable for the normal alarm
+- New Apple-style design: iPhone-style switches, slim sliders, rounded cards, segmented tabs, rounded buttons – in the setup too
+
 ## 1.3.2.2 Alpha – 2026-11-05
 - Fixed: the tiles' right-click menu did not close when clicking elsewhere – only a click on a tile closed it, which then also opened the device selection
 - Setup: same wording as in the app ("compatible", "installed – but not compatible")

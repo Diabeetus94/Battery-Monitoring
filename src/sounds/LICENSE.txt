@@ -1,0 +1,17 @@
+Soundpack der Akku-Anzeige / Battery Display sound pack
+
+Alle Sounds stammen von BigSoundBank (https://bigsoundbank.com) und stehen dort
+unter CC0 (gemeinfrei, frei und lizenzkostenfrei). Eine Namensnennung ist nicht
+nötig, die Quellen stehen hier trotzdem.
+All sounds come from BigSoundBank and are released there under CC0 (public
+domain). Attribution is not required but given here anyway.
+
+Datei / file        Titel / title                  Autor / author   Quelle / source
+piezo.mp3           Piezo Alarm #1                 Joseph Sardin    https://bigsoundbank.com/piezo-alarm-1-s1592.html
+co-detector.mp3     Carbon monoxide detector       Joseph Sardin    https://bigsoundbank.com/carbon-monoxide-detector-s0925.html
+evacuation.mp3      Evacuation Alarm #1            Axeline T.       https://bigsoundbank.com/evacuation-alarm-1-s3411.html
+buzzer.mp3          Electronic Alarm (Buzzer) #3   Joseph Sardin    https://bigsoundbank.com/electronic-alarm-buzzer-3-s0173.html
+digital-watch.mp3   Digital watch, alarm           Joseph Sardin    https://bigsoundbank.com/digital-watch-alarm-s2256.html
+short-buzzer.mp3    Buzzer #4                      Joseph Sardin    https://bigsoundbank.com/buzzer-4-s1586.html
+
+Lizenz / licence: https://creativecommons.org/publicdomain/zero/1.0/

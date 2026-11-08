@@ -43,7 +43,7 @@ namespace AkkuAnzeige
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             DoubleBuffered = true;
-            BackColor = Theme.Back(dark);
+            BackColor = Theme.Card(dark);
             Text = L.T("Gerät tauschen");
 
             fTitle = Px("Segoe UI Semibold", 14.5f);
@@ -273,7 +273,7 @@ namespace AkkuAnzeige
     {
         readonly bool d;
         public MenuColors(bool dark) { d = dark; UseSystemColors = false; }
-        public override Color ToolStripDropDownBackground { get { return Theme.Page(d); } }
+        public override Color ToolStripDropDownBackground { get { return Theme.Card(d); } }
         public override Color MenuBorder { get { return Theme.Border(d); } }
         public override Color MenuItemBorder { get { return Theme.Hover(d); } }
         public override Color MenuItemSelected { get { return Theme.Hover(d); } }
@@ -281,10 +281,10 @@ namespace AkkuAnzeige
         public override Color MenuItemSelectedGradientEnd { get { return Theme.Hover(d); } }
         public override Color MenuItemPressedGradientBegin { get { return Theme.Hover(d); } }
         public override Color MenuItemPressedGradientEnd { get { return Theme.Hover(d); } }
-        public override Color ImageMarginGradientBegin { get { return Theme.Page(d); } }
-        public override Color ImageMarginGradientMiddle { get { return Theme.Page(d); } }
-        public override Color ImageMarginGradientEnd { get { return Theme.Page(d); } }
+        public override Color ImageMarginGradientBegin { get { return Theme.Card(d); } }
+        public override Color ImageMarginGradientMiddle { get { return Theme.Card(d); } }
+        public override Color ImageMarginGradientEnd { get { return Theme.Card(d); } }
         public override Color SeparatorDark { get { return Theme.Border(d); } }
-        public override Color SeparatorLight { get { return Theme.Page(d); } }
+        public override Color SeparatorLight { get { return Theme.Card(d); } }
     }
 }

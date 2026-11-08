@@ -2,11 +2,11 @@
 
 # 🔋 Battery-Monitoring (Akku-Anzeige)
 
-> ⚠️ **Alpha version 1.3.2.2** – the program is still being tested. Please report bugs as an *Issue*.
+> ⚠️ **Alpha version 1.3.3** – the program is still being tested. Please report bugs as an *Issue*.
 >
 > ℹ️ **Not every device and manufacturer can be tested.** Testing is done with the devices we have ourselves (mainly Logitech via G HUB / receiver and Bluetooth headphones). Other manufacturers and models are partly untested – see [Supported data sources](#supported-data-sources). If your device is missing or shown incorrectly, please report it as an *Issue*.
 
-### ⬇️ [Download: AkkuAnzeige-Setup-1.3.2.2-alpha.exe](https://github.com/Diabeetus94/Battery-Monitoring/releases)
+### ⬇️ [Download: AkkuAnzeige-Setup-1.3.3-alpha.exe](https://github.com/Diabeetus94/Battery-Monitoring/releases)
 *(Releases → latest version → Assets)*
 
 **Akku-Anzeige** ("Battery Display") shows the battery levels of your wireless devices – mouse, keyboard, headphones, speakers, controllers … – as small tiles **right on the Windows taskbar**. No more opening vendor apps or digging through the notification area: you always see at a glance how full your batteries are, and you get warned before one runs empty.
@@ -42,7 +42,9 @@
 | 🎨 **Colors by battery level** | Green / orange / red – you set the boundaries yourself on a color line. Blue while charging. |
 | 💤 **Standby detection** | Disconnected or sleeping devices are shown in gray – the last known battery level stays visible. |
 | 🔔 **Own alarm** | Its own warning window with a warning sound on all monitors – appears even with *Do not disturb*, muted notifications and in game mode. |
-| 🔊 **Alarm sound** | Adjustable volume, default warning tone, any Windows sound or your own file (WAV, MP3, WMA, M4A, AAC). |
+| 🔊 **Alarm sound** | Adjustable volume, default warning tone, sound pack with 6 alarm sounds, any Windows sound or your own file (WAV, MP3, WMA, M4A, AAC). |
+| 🚨 **Critical battery level** | Below an adjustable threshold (default 5 %) the tile pulses and an extra alarm plays, with its own sound and volume (can be turned off). |
+| ✨ **Modern design** | iPhone-style switches, slim sliders, rounded cards – in light and dark mode, in the setup too. |
 | 🌗 **Light / dark** | The window follows the Windows light/dark mode automatically (or fixed light / dark). |
 | 🌍 **Languages** | English and German. |
 | 🎮 **Games** | The bar hides automatically during fullscreen games. |
@@ -72,6 +74,7 @@ The bar sits on the left side of the taskbar. Each tile shows **icon, device nam
 | 🟠 Orange | medium (default 30–69 %) |
 | 🔴 Red | low (default below 30 %) – additionally highlighted red below the alarm threshold |
 | 🔵 Blue | device is charging |
+| 🚨 Pulsing | critical battery level – the tile fades smoothly to the selected color and back |
 | ⚪ Gray | device disconnected / in standby – last battery level stays visible |
 
 - **Left-click** a tile: a small window opens right above it with all devices – one click puts the chosen device into this tile and saves it immediately. If the device is already shown on another tile, the two tiles swap places (*↔ tile 2*). Can be turned off under *Settings → Taskbar*; then a left-click just refreshes the battery levels.
@@ -98,7 +101,7 @@ There is one tab per monitor – including monitors that are switched off or unp
 - **Show battery bar on this monitor** – bar on/off per monitor
 - **Tile width** (50–200 %) – the height always follows the taskbar
 - **Device list** – all wireless devices found, with connection and battery level
-  - ☑ **Checked** = device is shown as a tile
+  - **Switched on** = device is shown as a tile
   - **Order** by dragging with the mouse or with *Move up / Move down*
   - **Display name** and **icon** (mouse, keyboard, headphones, speaker, controller, phone, Bluetooth) freely selectable
   - *Search devices* – read in new devices immediately
@@ -119,6 +122,7 @@ Switched-off monitor – can be set up in advance:
 
 - **Alarm** – at which battery level you are warned (5–50 %), with *Test alarm*
 - **Color ranges** – a line with two handles splits red / orange / green; the current ranges are shown below
+- **Critical battery level** – the thin line with two triangles on the same bar (1–25 %, default 5 %): at or below it the tile pulses and the extra alarm plays
 - **Colors** – click red, orange, green or charging to pick your own color in the Windows color picker; *Default color* in the picker or *Default colors* next to it restores the original colors
 - **Show disconnected and sleeping devices in gray** – the last battery level stays visible
 - **Also show mouse/keyboard in gray when unused for … minutes** – optional (e.g. when the lighting turns off but the device is still connected)
@@ -142,9 +146,13 @@ Switched-off monitor – can be set up in advance:
   - *Test sound*
 Further down on the same page:
 
-![Settings – data sources, updates, about](docs/screenshots/en/tab6.png)
+![Settings – critical battery level, data sources](docs/screenshots/en/tab6.png)
 
-- **Data sources (found on this PC)** – only what actually exists on this PC: built-in readers appear only when matching hardware is connected, vendor software only when it is installed. Each source shows a live status (see [status messages](#status-messages-of-the-data-sources)). Click **Devices ▸** to see which devices a source delivers – with battery level and state. *Scan drivers & devices* finds software and devices added later: new ones appear marked *(new)* – check them and click *Apply*, no reinstall needed.
+![Settings – data sources, updates, about](docs/screenshots/en/tab7.png)
+
+- **Critical battery level** – turn the pulsing tile and extra alarm on or off, its own *volume*, *Test sound* and its own *sound*: [sound pack](src/sounds/LICENSE.txt) (6 sounds from BigSoundBank, CC0), Windows sounds or your own file. The extra alarm plays once per device – again only after it was charged or was at least 3 % above the threshold.
+
+- **Data sources (found on this PC)** – only what actually exists on this PC: built-in readers appear only when matching hardware is connected, vendor software only when it is installed. Each source shows a live status (see [status messages](#status-messages-of-the-data-sources)). Click **Devices ▸** to see which devices a source delivers – with battery level and state. *Scan drivers & devices* finds software and devices added later: new ones appear marked *(new)* – switch them on and click *Apply*, no reinstall needed.
 - **Updates**
   - *Windows notification when an update is available* – about one minute after start and then every 6 hours; clicking the notification opens the update window
   - *Download and install updates automatically* (off by default) – Windows asks for permission once; nothing is installed during a fullscreen game
@@ -181,7 +189,7 @@ In addition, the app checks for updates on its own and shows a **Windows notific
 ## Installation
 
 1. Download `AkkuAnzeige-Setup-<version>.exe` from **[Releases](https://github.com/Diabeetus94/Battery-Monitoring/releases)** and run it.
-2. The setup lists the **installed, compatible driver software** – checked entries are linked.
+2. The setup lists the **installed, compatible driver software** – entries switched on are linked.
 3. Choose options (desktop shortcut, Start menu, start with Windows) → **Install**.
 
 ![Setup](docs/screenshots/en/setup.png)
@@ -219,8 +227,8 @@ All built-in sources only *read*: they never change settings on the device. Unde
 | ✔ compatible · backup, not needed right now | fallback source, e.g. *Logitech direct* while G HUB is running |
 | ⚠ **compatible · program is not running** (orange) | e.g. G HUB is installed but not started |
 | ⚠ **compatible · not responding right now** (orange) | the program is running but does not answer (e.g. while it is updating) |
-| – compatible · turned off | you unchecked the source |
-| ✖ **installed – but not compatible** (gray, no checkbox) | e.g. Razer Synapse or Corsair iCUE: detected, but we cannot read battery levels from it yet |
+| – compatible · turned off | you switched the source off |
+| ✖ **installed – but not compatible** (gray, no switch) | e.g. Razer Synapse or Corsair iCUE: detected, but we cannot read battery levels from it yet |
 
 The status is updated every 5 seconds while the window is open.
 
@@ -266,6 +274,8 @@ The script compiles the app and the setup, signs both with the local certificate
 | `src/Update.cs` | download, verify and install updates; changelog window |
 | `src/BugReport.cs` | "Report a bug" (redirect to GitHub) |
 | `src/Lang.cs` | translations |
+| `src/Modern.cs` | modern controls and colors (app and setup) |
+| `src/sounds/` | sound pack (CC0, see `LICENSE.txt`) |
 | `src/Vendors.cs` | detection of installed driver software, links |
 | `src/Setup.cs` | installer |
 | `src/AssemblyInfo.cs` | version and publisher (shared by app and setup) |

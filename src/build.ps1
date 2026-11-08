@@ -50,6 +50,9 @@ $langKeys = [regex]::Matches((Get-Content "$src\Lang.cs" -Raw -Encoding UTF8), '
 $dup = $langKeys | Group-Object | Where-Object Count -gt 1
 if ($dup) { throw "Doppelte Uebersetzungen in Lang.cs: " + (($dup | ForEach-Object Name) -join ', ') }
 
+# Soundpack (src\sounds\*.mp3) wird in die App eingebettet
+$soundRes = Get-ChildItem "$src\sounds" -Filter *.mp3 | ForEach-Object { "/resource:$($_.FullName),AkkuAnzeige.sounds.$($_.Name)" }
+
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 # WinRT (Bluetooth-LE-Scanner fuer AirPods): Windows-Metadaten + WinRT-Bruecke des .NET Framework
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
@@ -61,12 +64,12 @@ $winrt = @(
     "/nowarn:1701")
 & $csc /nologo /target:winexe /codepage:65001 /optimize+ /debug:pdbonly /platform:anycpu `
     "/win32icon:$src\app.ico" "/resource:$src\app.ico,AkkuAnzeige.app.ico" "/resource:$src\win.ico,AkkuAnzeige.win.ico" `
-    "/resource:$out\CHANGELOG.md,AkkuAnzeige.CHANGELOG.md" "/resource:$out\CHANGELOG.de.md,AkkuAnzeige.CHANGELOG.de.md" `
+    "/resource:$out\CHANGELOG.md,AkkuAnzeige.CHANGELOG.md" "/resource:$out\CHANGELOG.de.md,AkkuAnzeige.CHANGELOG.de.md" @soundRes `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:System.ServiceProcess.dll `
     "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll" `
     "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" `
     @winrt "/win32manifest:$src\app.manifest" `
-    "/out:$out\AkkuAnzeige.exe" "$src\AssemblyInfo.cs" "$src\AkkuAnzeige.cs" "$src\Ui.cs" "$src\Lang.cs" "$src\Vendors.cs" "$src\Info.cs" "$src\Update.cs" "$src\BugReport.cs" "$src\Switcher.cs" `
+    "/out:$out\AkkuAnzeige.exe" "$src\AssemblyInfo.cs" "$src\AkkuAnzeige.cs" "$src\Ui.cs" "$src\Lang.cs" "$src\Vendors.cs" "$src\Info.cs" "$src\Update.cs" "$src\BugReport.cs" "$src\Switcher.cs" "$src\Modern.cs" `
     "$src\Hid.cs" "$src\LogiHidpp.cs" "$src\DirectHid.cs" "$src\AppleBle.cs"
 if ($LASTEXITCODE -ne 0) { throw "Build (App) fehlgeschlagen" }
 Copy-Item "$src\app.ico" "$out\AkkuAnzeige.ico" -Force
@@ -88,7 +91,7 @@ $setupExe = "$out\Setup\AkkuAnzeige-Setup-$ver.exe"
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.ServiceProcess.dll `
     "/resource:$out\AkkuAnzeige.exe,AkkuAnzeige.exe" "/resource:$out\AkkuAnzeige.ico,AkkuAnzeige.ico" `
     "/resource:$out\AkkuAnzeige-Desktop.ico,AkkuAnzeige-Desktop.ico" "/resource:$out\cert\AkkuAnzeige.cer,AkkuAnzeige.cer" `
-    "/out:$setupExe" "$src\AssemblyInfo.cs" "$src\Setup.cs" "$src\Vendors.cs"
+    "/out:$setupExe" "$src\AssemblyInfo.cs" "$src\Setup.cs" "$src\Vendors.cs" "$src\Modern.cs"
 if ($LASTEXITCODE -ne 0) { throw "Build (Setup) fehlgeschlagen" }
 $sig2 = Set-AuthenticodeSignature -FilePath $setupExe -Certificate $cert -HashAlgorithm SHA256
 "Signatur Setup: $($sig2.Status) -> $setupExe"

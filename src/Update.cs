@@ -75,7 +75,7 @@ namespace AkkuAnzeige
         public ChangelogForm(Icon icon, bool dark)
         {
             Text = "Changelog – Akku-Anzeige";
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Modern.UiFont(9.5f);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = false; ShowInTaskbar = false;
@@ -91,7 +91,7 @@ namespace AkkuAnzeige
             btnClose.Click += delegate { Close(); };
             CancelButton = btnClose;
             Controls.AddRange(new Control[] { txt, btnGit, btnClose });
-            HandleCreated += delegate { Theme.Apply(this, dark); txt.BackColor = Theme.Page(dark); txt.ForeColor = Theme.Fore(dark); };
+            HandleCreated += delegate { Theme.Apply(this, dark); txt.BackColor = Theme.Card(dark); txt.ForeColor = Theme.Fore(dark); };
             Shown += delegate
             {
                 ThreadPool.QueueUserWorkItem(_ =>
@@ -188,7 +188,7 @@ namespace AkkuAnzeige
         {
             info = r; quitApp = quit;
             Text = L.T("Update verfügbar");
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Modern.UiFont(9.5f);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
@@ -202,7 +202,7 @@ namespace AkkuAnzeige
             txt = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, Bounds = new Rectangle(20, 94, 520, 210), Text = L.T("Changelog wird geladen …") };
             bar = new ProgressBar { Bounds = new Rectangle(20, 318, 520, 16), Visible = false };
             lblState = new Label { Bounds = new Rectangle(20, 340, 520, 36) };
-            btnUpdate = new Button { Text = L.T("Update installieren"), Bounds = new Rectangle(290, 384, 140, 32) };
+            btnUpdate = new Button { Text = L.T("Update installieren"), Bounds = new Rectangle(290, 384, 140, 32), Tag = "primary" };
             btnLater = new Button { Text = L.T("Später"), Bounds = new Rectangle(440, 384, 100, 32) };
             btnUpdate.Click += delegate { StartDownload(); };
             btnLater.Click += delegate { Close(); };
@@ -210,7 +210,7 @@ namespace AkkuAnzeige
             Controls.AddRange(new Control[] { lblHead, lblCur, lblNew, txt, bar, lblState, btnUpdate, btnLater });
             if (string.IsNullOrEmpty(r.Download)) { btnUpdate.Text = L.T("Download-Seite öffnen"); }
 
-            HandleCreated += delegate { Theme.Apply(this, dark); txt.BackColor = Theme.Page(dark); txt.ForeColor = Theme.Fore(dark); };
+            HandleCreated += delegate { Theme.Apply(this, dark); txt.BackColor = Theme.Card(dark); txt.ForeColor = Theme.Fore(dark); };
             Shown += delegate
             {
                 ThreadPool.QueueUserWorkItem(_ =>

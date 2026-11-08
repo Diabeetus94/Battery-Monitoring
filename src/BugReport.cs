@@ -11,7 +11,7 @@ namespace AkkuAnzeige
         public BugReportForm(Icon icon, bool dark)
         {
             Text = L.T("Bug melden") + " – Akku-Anzeige";
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Modern.UiFont(9.5f);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
