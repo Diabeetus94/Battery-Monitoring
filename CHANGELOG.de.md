@@ -1,5 +1,9 @@
 # Changelog – Akku-Anzeige
 
+## 1.3.3.1 Alpha – 08.11.2026
+- Behoben: Kacheln erschienen über einem Spiel im randlosen Vollbild, sobald der Fokus auf einen anderen Monitor wechselte – Vollbild wird jetzt je Monitor erkannt
+- Automatische Updates warten jetzt, solange auf irgendeinem Monitor ein Vollbild läuft
+
 ## 1.3.3 Alpha – 08.11.2026
 - Neu: kritischer Akkustand – unterhalb einer einstellbaren Grenze (Standard 5 %) pulsiert die Kachel im eingestellten Farbton, dazu kommt ein Zusatzalarm
 - Die kritische Grenze wird direkt auf der Farblinie unter „Grenzwerte“ eingestellt (Strich mit zwei Dreiecken)

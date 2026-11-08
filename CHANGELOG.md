@@ -1,5 +1,9 @@
 # Changelog – Akku-Anzeige (Battery Display)
 
+## 1.3.3.1 Alpha – 2026-11-08
+- Fixed: tiles appeared on top of a borderless fullscreen game as soon as the focus moved to another monitor – fullscreen is now detected per monitor
+- Automatic updates now wait while a fullscreen window is running on any monitor
+
 ## 1.3.3 Alpha – 2026-11-08
 - New: critical battery level – below an adjustable threshold (default 5 %) the tile pulses in the selected color and an extra alarm plays
 - The critical threshold is set directly on the color line under "Thresholds" (line with two triangles)

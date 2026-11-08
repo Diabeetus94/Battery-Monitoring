@@ -1,4 +1,4 @@
-﻿// Akku-Anzeige: Akku-Kacheln auf der Taskleiste fuer Logitech- (via LGSTray) und Bluetooth-Geraete.
+// Akku-Anzeige: Akku-Kacheln auf der Taskleiste fuer Logitech- (via LGSTray) und Bluetooth-Geraete.
 // Kompiliert mit dem .NET Framework csc (C# 5).
 using System;
 using System.Collections.Generic;
@@ -113,6 +113,39 @@ namespace AkkuAnzeige
         public static bool IsOwnWindow(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid == ownPid; }
 
         // liegt ein sichtbares fremdes Fenster ueber h, das h ueberlappt?
+        [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+
+        // Monitore, die gerade von einem Vollbild-Fenster ausgefuellt werden – auch wenn es NICHT das aktive Fenster ist
+        // (z. B. Spiel im randlosen Vollbild auf Monitor 1, Fokus auf Monitor 2). Geht die Fensterreihenfolge von oben durch:
+        // das erste Fenster, das einen Monitor komplett belegt, entscheidet fuer diesen Monitor.
+        public static HashSet<string> FullScreenMonitors()
+        {
+            var result = new HashSet<string>();
+            var open = System.Windows.Forms.Screen.AllScreens.ToList();
+            int n = 0;
+            for (IntPtr w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero && open.Count > 0 && n < 2000; w = GetWindow(w, 2 /*GW_HWNDNEXT*/), n++)
+            {
+                RECT r;
+                if (!IsWindowVisible(w) || IsIconic(w) || !GetWindowRect(w, out r)) continue;
+                const int WS_CAPTION = 0x00C00000;
+                bool maximized = IsZoomed(w) && (GetWindowLong(w, -16) & WS_CAPTION) == WS_CAPTION;
+                // ein maximiertes Fenster mit Titelleiste ist kein Vollbild, verdeckt aber alles dahinter
+                var hit = open.Where(s => (r.Left <= s.Bounds.Left && r.Top <= s.Bounds.Top && r.Right >= s.Bounds.Right && r.Bottom >= s.Bounds.Bottom)
+                                       || (maximized && r.Left <= s.WorkingArea.Left && r.Top <= s.WorkingArea.Top && r.Right >= s.WorkingArea.Right && r.Bottom >= s.WorkingArea.Bottom)).ToList();
+                if (hit.Count == 0) continue;
+                // Durchklick-Ebenen und Werkzeugfenster (Overlays von NVIDIA, Steam usw.) zaehlen nicht
+                const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
+                if ((GetWindowLong(w, -20) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0) continue;
+                int cloaked;
+                if (DwmGetWindowAttribute(w, 14 /*DWMWA_CLOAKED*/, out cloaked, 4) == 0 && cloaked != 0) continue; // andere virtuelle Desktops, versteckte Apps
+                if (IsOwnWindow(w) || IsShellWindow(w)) continue;
+                foreach (var s in hit) { if (!maximized) result.Add(s.DeviceName); open.Remove(s); }
+            }
+            return result;
+        }
+
         public static bool IsCovered(IntPtr h)
         {
             RECT me;

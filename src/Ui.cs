@@ -323,7 +323,7 @@ namespace AkkuAnzeige
             if (Settings.AutoUpdate && !string.IsNullOrEmpty(r.Download) && autoTried != r.Latest)
             {
                 // nicht mitten im Vollbild-Spiel installieren (Windows-Abfrage wuerde es unterbrechen) -> in 10 Min. erneut
-                if (fullScreen != null) { updTimer.Stop(); updTimer.Interval = 10 * 60 * 1000; updTimer.Start(); return; }
+                if (fullScreens.Count > 0) { updTimer.Stop(); updTimer.Interval = 10 * 60 * 1000; updTimer.Start(); return; }
                 autoTried = r.Latest;
                 AutoInstall(r);
                 return;
@@ -960,27 +960,8 @@ namespace AkkuAnzeige
         void Keep()
         {
             if (ScreenSig() != screenSig) { RebuildBars(); return; } // Monitor ein-/ausgeschaltet
-            string fullScreenDev = null;
-            IntPtr fg = Native.GetForegroundWindow();
-            if (fg != IntPtr.Zero && !bars.Any(b => b.Handle == fg))
-            {
-                // Startmenue, Infobereich, Schnelleinstellungen usw. sind KEIN Vollbild-Spiel
-                // eigenes Fenster per Prozess-ID erkennen: Process.GetCurrentProcess().ProcessName zaehlt unter dem
-                // .NET Framework bei jedem Aufruf alle Prozesse auf (gemessen 2,3 ms CPU – alle 300 ms der Grossteil
-                // der Leerlauf-Last)
-                if (!Native.IsOwnWindow(fg) && !Native.IsShellWindow(fg))
-                {
-                    Native.RECT r;
-                    Native.GetWindowRect(fg, out r);
-                    var s = Screen.FromHandle(fg);
-                    // Ein maximiertes Fenster mit Titelleiste ist kein Vollbild – bei automatisch ausblendender
-                    // Taskleiste bedeckt es aber ebenfalls den ganzen Bildschirm.
-                    const int WS_CAPTION = 0x00C00000;
-                    bool maximizedWindow = Native.IsZoomed(fg) && (Native.GetWindowLong(fg, -16) & WS_CAPTION) == WS_CAPTION;
-                    if (!maximizedWindow && r.Left <= s.Bounds.Left && r.Top <= s.Bounds.Top && r.Right >= s.Bounds.Right && r.Bottom >= s.Bounds.Bottom)
-                        fullScreenDev = s.DeviceName;
-                }
-            }
+            // Monitore mit Vollbild-Fenster (auch wenn der Fokus gerade auf einem anderen Monitor liegt)
+            var fullNow = Native.FullScreenMonitors();
             if (bars.Any(b => b.EmbedBroken))
             {
                 foreach (var b in bars.Where(x => x.EmbedBroken))
@@ -988,7 +969,7 @@ namespace AkkuAnzeige
                 RebuildBars();
                 return;
             }
-            fullScreen = fullScreenDev;
+            fullScreens = fullNow;
             taskbarHook.Watch(bars.Count > 0); // Explorer neu gestartet -> neu einhaengen
             foreach (var b in bars)
             {
@@ -999,11 +980,11 @@ namespace AkkuAnzeige
         }
 
         TaskbarHook taskbarHook;
-        string fullScreen; // Monitor mit Vollbild-Spiel (aus dem letzten Keep)
+        HashSet<string> fullScreens = new HashSet<string>(); // Monitore mit Vollbild-Fenster (aus dem letzten Keep)
 
         void ShowOnTop(BarForm b)
         {
-            bool hide = b.ScreenName == fullScreen || b.OffScreen;
+            bool hide = fullScreens.Contains(b.ScreenName) || b.OffScreen;
             b.SetShown(!hide);
             // nur hochlegen, wenn wirklich ein sichtbares Fenster darueberliegt (SetWindowPos kostet sonst bei jedem
             // Durchlauf ~0,2 ms fuer nichts)
